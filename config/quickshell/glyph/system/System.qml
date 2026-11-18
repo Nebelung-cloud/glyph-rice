@@ -112,7 +112,7 @@ PanelWindow {
         NetPage { id: net; on: root.cur === "NETWORK"; live: root.shown && on }
         BtPage { id: bt; on: root.cur === "BLUETOOTH"; live: root.shown && on }
         SoundPage { id: sound; on: root.cur === "SOUND"; live: root.shown && on }
-        DisplayPage { id: disp; on: root.cur === "DISPLAY" }
+        DisplayPage { id: disp; on: root.cur === "DISPLAY"; live: root.shown && on }
         DrivesPage { id: drv; on: root.cur === "DRIVES"; live: root.shown && on; onDone: root.close() }
         WorkspacesPage { id: wsp; on: root.cur === "WORKSPACES"; live: root.shown && on; onDone: root.close() }
         PowerPage { id: power; on: root.cur === "POWER" }

@@ -46,6 +46,7 @@ Singleton {
             // Display
             property real monScale: 0      // 0 — auto, hypr decides
             property real monRes: 0        // Resolution: a scale that XWayland (most games) follows too, so they render smaller; 0 — off, Scale applies
+            property var disp: ({})       // the same for other screens, by output name: { res, scale, refresh, w, h } (w × h — its native mode)
             property int refresh: 120
             property int vrr: 0           // misc.vrr: 0 off, 1 always, 2 fullscreen only
             property var screens: ({})    // other screens by output name: "left" · "right" · "up" · "down" · "mirror" · "off"
@@ -125,11 +126,15 @@ Singleton {
             onStreamFinished: {
                 const all = JSON.parse(text), m = all.find(x => x.name.startsWith("eDP")) ?? all[0];
                 if (!m) return;
-                root.screens = all.map(x => ({ name: x.name, desc: x.description ?? "", w: x.width, h: x.height, off: !!x.disabled }));
-                const modes = m.availableModes.map(s => /(\d+)x(\d+)@([\d.]+)/.exec(s)).filter(Boolean).map(r => [+r[1], +r[2], Math.round(+r[3])]);
-                const [w, h] = modes.reduce((a, b) => b[0] * b[1] > a[0] * a[1] ? b : a, [m.width, m.height]);
-                const rates = [...new Set(modes.filter(r => r[0] === w && r[1] === h).map(r => r[2]))].sort((a, b) => a - b);
-                root.mon = { name: m.name, w, h, scale: m.scale, rates: rates.length ? rates : [Math.round(m.refreshRate)] };
+                // a screen's native mode: its largest, and that one's rates
+                const native = x => {
+                    const modes = x.availableModes.map(s => /(\d+)x(\d+)@([\d.]+)/.exec(s)).filter(Boolean).map(r => [+r[1], +r[2], Math.round(+r[3])]);
+                    const [w, h] = modes.reduce((a, b) => b[0] * b[1] > a[0] * a[1] ? b : a, [x.width, x.height]);
+                    const rates = [...new Set(modes.filter(r => r[0] === w && r[1] === h).map(r => r[2]))].sort((a, b) => a - b);
+                    return { w, h, rates: rates.length ? rates : [Math.round(x.refreshRate)] };
+                };
+                root.screens = all.map(x => ({ name: x.name, desc: x.description ?? "", w: x.width, h: x.height, off: !!x.disabled, scale: x.scale, native: native(x) }));
+                root.mon = Object.assign({ name: m.name, scale: m.scale }, native(m));
                 if (root.monWanted) root.monitor();
             }
         }
@@ -140,8 +145,10 @@ Singleton {
         if (!mon.name) { monWanted = true; return; }
         monWanted = false;
         hypr(`hl.monitor({ output = "${mon.name}", mode = "${mon.w}x${mon.h}@${hz}", position = "auto", scale = ${store.monRes || store.monScale || '"auto"'} })`);
-        // Scale only sizes apps: X apps (most games) ignore it and stay at full resolution. Resolution: they follow it and render smaller
-        hypr(`hl.config({ xwayland = { force_zero_scaling = ${!store.monRes} } })`);
+        // one switch for every screen. A Scale picked by hand only sizes apps: X apps (most games) ignore it and stay at full
+        // resolution. Resolution on any screen, or auto: they follow the scale (games render smaller; on auto, old apps keep their size)
+        const looks = [look(mon.name)].concat(screens.filter(x => !x.off && x.name !== mon.name).map(x => look(x.name)));
+        hypr(`hl.config({ xwayland = { force_zero_scaling = ${!looks.some(l => l.res) && looks.some(l => l.scale > 1)} } })`);
         hypr(`hl.config({ misc = { vrr = ${store.vrr} } })`);
         // other screens: each a saved side (left · right · up · down), mirror of this one, or off; any screen without a choice —
         // newSide, on the config's catch-all rule. The mouse crosses over at the edge they share. Hypr applies a saved rule
@@ -149,22 +156,38 @@ Singleton {
         const side = x => ["left", "right", "up", "down"].includes(x) ? x : "right";
         const rule = (o, x) => x === "off" ? `hl.monitor({ output = "${o}", disabled = true })`
             : x === "mirror" ? `hl.monitor({ output = "${o}", mode = "highres", position = "auto", scale = "auto", mirror = "${mon.name}" })`
-            : `hl.monitor({ output = "${o}", mode = "highres", position = "auto-${side(x)}", scale = "auto" })`;
-        const own = Object.keys(store.screens).filter(o => o !== mon.name && /^[\w-]+$/.test(o));
-        hypr([rule("", side(store.newSide))].concat(own.map(o => rule(o, store.screens[o]))).join("; "));
+            : `hl.monitor({ output = "${o}", ${fit(o)}, position = "auto-${side(x)}" })`;
+        // its own Display settings, saved with its size so they hold when it's plugged in again
+        const fit = o => {
+            const d = o ? (store.disp ?? {})[o] ?? {} : {};
+            return `mode = "${d.refresh && d.w ? `${d.w}x${d.h}@${d.refresh}` : "highres"}", scale = ${d.res || d.scale || '"auto"'}`;
+        };
+        const own = [...new Set(Object.keys(store.screens).concat(Object.keys(store.disp ?? {})))].filter(o => o !== mon.name && /^[\w-]+$/.test(o));
+        hypr([rule("", side(store.newSide))].concat(own.map(o => rule(o, store.screens[o] ?? store.newSide))).join("; "));
         monReread.restart();
     }
     readonly property var rates: mon.rates.length ? mon.rates : [60, 120]
     readonly property int refreshHz: rates.reduce((a, b) => Math.abs(b - store.refresh) < Math.abs(a - store.refresh) ? b : a)
     readonly property real scale: store.monRes || store.monScale || mon.scale || 1 // what's actually set, at auto too
     readonly property var scales: ["auto", "1", "1.25", "1.5", "2"]
-    readonly property int scaleIdx: store.monRes ? -1 : store.monScale ? scales.indexOf(String(store.monScale)) : 0
-    function setScale(i) { store.monRes = 0; store.monScale = i ? +scales[i] : 0; monitor(); }
-    // Resolution: many screens can't change their real mode (a laptop panel has one), so the screen acts smaller through the scale
-    // on any screen, see sizes.js
-    readonly property var sizes: Sizes.sizes(mon.w, mon.h)
-    readonly property int sizeIdx: sizes.findIndex(x => Math.abs(x.scale - store.monRes) < 1e-4)
-    function setSize(i) { store.monRes = sizes[i].scale; monitor(); }
+    // one screen's Display settings (System → Display edits any of them): the main one in the old keys, the others in disp.
+    // res — Resolution: many screens can't change their real mode (a laptop panel has one), so it acts smaller through the
+    // scale, see sizes.js. null — not connected
+    function look(n) {
+        const main = n === mon.name, x = screens.find(s => s.name === n), nat = main ? mon : x?.native;
+        if (!nat) return null;
+        const d = main ? { res: store.monRes, scale: store.monScale, refresh: store.refresh } : (store.disp ?? {})[n] ?? {};
+        const near = r => nat.rates.reduce((a, b) => Math.abs(b - r) < Math.abs(a - r) ? b : a);
+        return { name: n, main, desc: x?.desc ?? "", w: nat.w, h: nat.h, rates: nat.rates, hz: main ? hz : near(d.refresh || Math.max(...nat.rates)),
+                 res: d.res || 0, scale: d.scale || 0, now: (main ? mon.scale : x?.scale) || 1, sizes: Sizes.sizes(nat.w, nat.h) };
+    }
+    function setLook(n, ch) {
+        const l = look(n), keys = { res: "monRes", scale: "monScale", refresh: "refresh" };
+        if (!l) return;
+        if (l.main) for (const k in ch) store[keys[k]] = ch[k];
+        else store.disp = Object.assign({}, store.disp, { [n]: Object.assign({}, (store.disp ?? {})[n], { w: l.w, h: l.h }, ch) }); // ?? {}: a rules.json from before disp
+        monitor();
+    }
     function windows() {
         const s = store;
         hypr(`hl.config({ general = { gaps_in = ${s.gapsIn}, gaps_out = ${s.gapsOut}, border_size = ${s.border} }, `

@@ -16,7 +16,8 @@ The newest changes come first. To get them, press **update everything** in Syste
 - Fixed: Wi-Fi scanning, Bluetooth discovery or a notification sound no longer throw the keyboard focus out of the list you're in.
 - Fixed: ↑↓ no longer get stuck in a text box, such as the computer's name or a firewall port.
 - New: Resolution in System → Display. The screen acts like a smaller one (900p, 810p, 720p or 540p on a 1080p screen): games draw fewer pixels, so they run faster but look softer, and everything else gets bigger. It works on laptop screens too, which can't switch their real mode.
-- Changed: Scale now only makes apps and text bigger. Games keep running at full resolution, so they stay sharp. A few older apps ignore it and stay small. Scale and Resolution take turns: picking one turns the other off.
+- Changed: a Scale you pick now only makes apps and text bigger. Games keep running at full resolution, so they stay sharp, though a few older apps may look small. On auto, older apps grow with the screen as before. Scale and Resolution take turns: picking one turns the other off.
+- New: with more than one screen, Display opens on the screen it was opened on, and a Screen row switches to another. Each screen keeps its own resolution, scale and refresh rate, also after it's unplugged and plugged back in.
 - Removed: the "all" shortcut in LOOK. Every option it covered has its own row.
 
 ### Home

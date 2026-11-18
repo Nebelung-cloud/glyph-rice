@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Hyprland
 import qs
 import qs.components
 import qs.settings
@@ -9,7 +10,17 @@ import "../prefs"
 // that edge), mirror or off; with none connected — where a new one goes. Everything — Rules (rules.json), Rules.monitor() applies it
 Sheet {
     id: root
-    caption: `display · ${Rules.mon.name.toLowerCase()} · ${Rules.hz} hz`
+    caption: `display · ${scr.name.toLowerCase()} · ${scr.hz} hz`
+
+    // ---- the screen whose resolution, scale and refresh rate this page edits: the one System opened on, or the one picked ----
+    property bool live
+    property string here: ""
+    onLiveChanged: if (live) { here = Hyprland.focusedMonitor?.name ?? ""; Rules.reread(); }
+    readonly property var ons: Rules.screens.filter(x => !x.off)
+    readonly property var scr: Rules.look(ons.some(x => x.name === here) ? here : Rules.mon.name) ?? { name: "", main: true, w: 0, h: 0, rates: [60], hz: 60, res: 0, scale: 0, now: 1, sizes: [] }
+    readonly property int sizeIdx: scr.sizes.findIndex(x => Math.abs(x.scale - scr.res) < 1e-4)
+    readonly property int scaleIdx: scr.res ? -1 : scr.scale ? Rules.scales.indexOf(String(scr.scale)) : 0
+    readonly property real eff: scr.res || scr.scale || scr.now // the scale in effect
 
     // ---- other screens. The one being arranged: picked, or the first connected; none — «any new screen» (newSide) ----
     property string pickName: ""
@@ -34,13 +45,13 @@ Sheet {
                 color: Theme.bg
                 border { width: 1; color: Theme.s3 }
                 Image {
-                    readonly property real p: 5 * Rules.scale
+                    readonly property real p: 5 * root.eff
                     anchors { fill: parent; margins: 14 }
                     fillMode: Image.Tile
                     source: "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${p}" height="${p}"><circle cx="${p / 2}" cy="${p / 2}" r="${p * 0.2}" fill="#${Theme.hex(Theme.mute)}"/></svg>`)
                 }
             }
-            Lb { text: `${Math.round(Rules.mon.w / Rules.scale)} × ${Math.round(Rules.mon.h / Rules.scale)} logical · native ${Rules.mon.w} × ${Rules.mon.h}` }
+            Lb { text: `${Math.round(root.scr.w / root.eff)} × ${Math.round(root.scr.h / root.eff)} logical · native ${root.scr.w} × ${root.scr.h}` }
         }
     }
     // the layout: this screen in the middle, a slot on each side; the lit slot — where the other screen sits. A click picks it
@@ -82,7 +93,15 @@ Sheet {
 
     Lb { topPadding: 8; bottomPadding: 4; text: "this screen" }
     Opt {
-        visible: Sys.hasBri
+        visible: root.ons.length > 1
+        title: "Screen"
+        hint: "Which screen the settings below change."
+        about: `Starts on the screen this window opened on. Each screen keeps its own resolution, scale and refresh rate.${root.scr.desc ? " " + root.scr.desc + "." : ""}`
+        value: root.scr.name
+        Choose { names: root.ons.map(x => x.name); cur: root.ons.findIndex(x => x.name === root.scr.name); onPicked: i => root.here = root.ons[i].name }
+    }
+    Opt {
+        visible: Sys.hasBri && root.scr.main // the backlight is the built-in screen's
         title: "Brightness"
         hint: "How bright the screen is."
         about: "Changes as you turn the dial. The brightness keys change it too."
@@ -91,7 +110,7 @@ Sheet {
     }
     // the brightness key step: divisions per scale (Backlight.steps)
     Opt {
-        visible: Sys.hasBri
+        visible: Sys.hasBri && root.scr.main // the backlight is the built-in screen's
         title: "Brightness key step"
         hint: "How much one press of a brightness key changes."
         about: "Smaller steps give finer control, bigger steps get from dark to bright in fewer presses."
@@ -103,26 +122,26 @@ Sheet {
         title: "Resolution"
         hint: "How many pixels the screen acts like it has."
         about: "Lower makes games run faster but look softer, because they draw fewer pixels that get stretched to fill the screen. Everything else gets bigger too. Full is the sharpest. Picking a lower one turns Scale off."
-        value: Rules.sizes[Rules.sizeIdx] ? `${Rules.sizes[Rules.sizeIdx].w} × ${Rules.sizes[Rules.sizeIdx].h}` : ""
+        value: root.scr.sizes[root.sizeIdx] ? `${root.scr.sizes[root.sizeIdx].w} × ${root.scr.sizes[root.sizeIdx].h}` : ""
         preview: root.dots
-        Pick { opts: Rules.sizes.map((x, i) => i ? x.h + "p" : "full"); cur: Rules.sizeIdx; onPicked: i => Rules.setSize(i) }
+        Pick { opts: root.scr.sizes.map((x, i) => i ? x.h + "p" : "full"); cur: root.sizeIdx; onPicked: i => Rules.setLook(root.scr.name, { res: root.scr.sizes[i].scale }) }
     }
     Opt {
         wide: true
         title: "Scale"
         hint: "How big apps and text look."
-        about: "Larger makes apps and text bigger but fits less on screen. Games still run at full resolution, so they stay sharp. A few older apps ignore it and stay small. Auto picks one from the screen's size."
-        value: Rules.store.monRes ? "off" : Rules.scales[Rules.scaleIdx] === "auto" ? "auto" : `${Rules.scales[Rules.scaleIdx]} ×`
+        about: "Larger makes apps and text bigger but fits less on screen. A size picked here keeps games at full resolution, so they stay sharp, though a few older apps may look small. Auto picks one from the screen's size, and older apps grow with it."
+        value: root.scr.res ? "off" : root.scaleIdx === 0 ? "auto" : `${Rules.scales[root.scaleIdx]} ×`
         preview: root.dots
-        Pick { opts: Rules.scales; cur: Rules.scaleIdx; onPicked: i => Rules.setScale(i) }
+        Pick { opts: Rules.scales; cur: root.scaleIdx; onPicked: i => Rules.setLook(root.scr.name, { res: 0, scale: i ? +Rules.scales[i] : 0 }) }
     }
     Opt {
-        wide: Rules.rates.length > 3
+        wide: root.scr.rates.length > 3
         title: "Refresh rate"
         hint: "How many times a second the picture updates."
         about: "Higher feels smoother, especially scrolling and games, and uses a bit more battery. Ultra power mode drops to the lowest while it's on."
-        value: `${Rules.refreshHz} Hz`
-        Pick { opts: Rules.rates.map(String); cur: Rules.rates.indexOf(Rules.refreshHz); onPicked: i => { Rules.store.refresh = Rules.rates[i]; Rules.monitor(); } }
+        value: `${root.scr.hz} Hz`
+        Pick { opts: root.scr.rates.map(String); cur: root.scr.rates.indexOf(root.scr.hz); onPicked: i => Rules.setLook(root.scr.name, { refresh: root.scr.rates[i] }) }
     }
     // vrr: the screen adapts its rate to the game — no stutter or tearing. fullscreen — only for a fullscreen window
     Opt {
