@@ -44,6 +44,7 @@ Singleton {
             id: adapter
             // Display
             property real monScale: 0      // 0 — auto, hypr decides
+            property real monRes: 0        // Resolution: a scale that XWayland (most games) follows too, so they render smaller; 0 — off, Scale applies
             property int refresh: 120
             property int vrr: 0           // misc.vrr: 0 off, 1 always, 2 fullscreen only
             property var screens: ({})    // other screens by output name: "left" · "right" · "up" · "down" · "mirror" · "off"
@@ -137,7 +138,9 @@ Singleton {
     function monitor() {
         if (!mon.name) { monWanted = true; return; }
         monWanted = false;
-        hypr(`hl.monitor({ output = "${mon.name}", mode = "${mon.w}x${mon.h}@${hz}", position = "auto", scale = ${store.monScale || '"auto"'} })`);
+        hypr(`hl.monitor({ output = "${mon.name}", mode = "${mon.w}x${mon.h}@${hz}", position = "auto", scale = ${store.monRes || store.monScale || '"auto"'} })`);
+        // Scale only sizes apps: X apps (most games) ignore it and stay at full resolution. Resolution: they follow it and render smaller
+        hypr(`hl.config({ xwayland = { force_zero_scaling = ${!store.monRes} } })`);
         hypr(`hl.config({ misc = { vrr = ${store.vrr} } })`);
         // other screens: each a saved side (left · right · up · down), mirror of this one, or off; any screen without a choice —
         // newSide, on the config's catch-all rule. The mouse crosses over at the edge they share. Hypr applies a saved rule
@@ -152,10 +155,16 @@ Singleton {
     }
     readonly property var rates: mon.rates.length ? mon.rates : [60, 120]
     readonly property int refreshHz: rates.reduce((a, b) => Math.abs(b - store.refresh) < Math.abs(a - store.refresh) ? b : a)
-    readonly property real scale: store.monScale || mon.scale || 1 // what's actually set, at auto too
+    readonly property real scale: store.monRes || store.monScale || mon.scale || 1 // what's actually set, at auto too
     readonly property var scales: ["auto", "1", "1.25", "1.5", "2"]
-    readonly property int scaleIdx: store.monScale ? scales.indexOf(String(store.monScale)) : 0
-    function setScale(i) { store.monScale = i ? +scales[i] : 0; monitor(); }
+    readonly property int scaleIdx: store.monRes ? -1 : store.monScale ? scales.indexOf(String(store.monScale)) : 0
+    function setScale(i) { store.monRes = 0; store.monScale = i ? +scales[i] : 0; monitor(); }
+    // Resolution: the screen can't change its real mode (laptop panels have one), so it acts smaller through the scale. Only sizes
+    // that come out whole: hypr refuses a scale that leaves a fraction of a pixel
+    readonly property var sizes: [1, 5 / 6, 3 / 4, 2 / 3, 1 / 2].filter(f => [mon.w * f, mon.h * f].every(x => Math.abs(x - Math.round(x)) < 1e-6))
+        .map(f => ({ w: Math.round(mon.w * f), h: Math.round(mon.h * f), scale: f === 1 ? 0 : +(1 / f).toFixed(6) }))
+    readonly property int sizeIdx: sizes.findIndex(x => x.scale === store.monRes)
+    function setSize(i) { store.monRes = sizes[i].scale; monitor(); }
     function windows() {
         const s = store;
         hypr(`hl.config({ general = { gaps_in = ${s.gapsIn}, gaps_out = ${s.gapsOut}, border_size = ${s.border} }, `

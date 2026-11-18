@@ -15,6 +15,8 @@ The newest changes come first. To get them, press **update everything** in Syste
 - New: lists in System are one row per item. A network's address, connect, settings and forget, a Bluetooth device's pairing, name and trust, and a drive's mount and safely remove are in its inspector. A network's full settings open in place of the list; esc closes them.
 - Fixed: Wi-Fi scanning, Bluetooth discovery or a notification sound no longer throw the keyboard focus out of the list you're in.
 - Fixed: ↑↓ no longer get stuck in a text box, such as the computer's name or a firewall port.
+- New: Resolution in System → Display. The screen acts like a smaller one (900p, 810p, 720p or 540p on a 1080p screen): games draw fewer pixels, so they run faster but look softer, and everything else gets bigger. It works on laptop screens too, which can't switch their real mode.
+- Changed: Scale now only makes apps and text bigger. Games keep running at full resolution, so they stay sharp. A few older apps ignore it and stay small. Scale and Resolution take turns: picking one turns the other off.
 - Removed: the "all" shortcut in LOOK. Every option it covered has its own row.
 
 ### Home

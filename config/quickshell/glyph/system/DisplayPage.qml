@@ -100,10 +100,19 @@ Sheet {
     }
     Opt {
         wide: true
+        title: "Resolution"
+        hint: "How many pixels the screen acts like it has."
+        about: "Lower makes games run faster but look softer, because they draw fewer pixels that get stretched to fill the screen. Everything else gets bigger too. Full is the sharpest. Picking a lower one turns Scale off."
+        value: Rules.sizes[Rules.sizeIdx] ? `${Rules.sizes[Rules.sizeIdx].w} × ${Rules.sizes[Rules.sizeIdx].h}` : ""
+        preview: root.dots
+        Pick { opts: Rules.sizes.map((x, i) => i ? x.h + "p" : "full"); cur: Rules.sizeIdx; onPicked: i => Rules.setSize(i) }
+    }
+    Opt {
+        wide: true
         title: "Scale"
-        hint: "How big everything looks."
-        about: "Larger scale makes text and windows bigger but fits less on screen. Auto picks one from the screen's size and resolution."
-        value: Rules.scales[Rules.scaleIdx] === "auto" ? "auto" : `${Rules.scales[Rules.scaleIdx]} ×`
+        hint: "How big apps and text look."
+        about: "Larger makes apps and text bigger but fits less on screen. Games still run at full resolution, so they stay sharp. A few older apps ignore it and stay small. Auto picks one from the screen's size."
+        value: Rules.store.monRes ? "off" : Rules.scales[Rules.scaleIdx] === "auto" ? "auto" : `${Rules.scales[Rules.scaleIdx]} ×`
         preview: root.dots
         Pick { opts: Rules.scales; cur: Rules.scaleIdx; onPicked: i => Rules.setScale(i) }
     }
