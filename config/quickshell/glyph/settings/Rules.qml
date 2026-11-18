@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import "sizes.js" as Sizes
 
 // house rules: ~/.config/demonshot/rules.json — the single source of truth for the settings.
 // An edit from Settings writes the file (writeAdapter) and calls the right apply itself. applyAll is called only by shell.qml at startup:
@@ -159,11 +160,10 @@ Singleton {
     readonly property var scales: ["auto", "1", "1.25", "1.5", "2"]
     readonly property int scaleIdx: store.monRes ? -1 : store.monScale ? scales.indexOf(String(store.monScale)) : 0
     function setScale(i) { store.monRes = 0; store.monScale = i ? +scales[i] : 0; monitor(); }
-    // Resolution: the screen can't change its real mode (laptop panels have one), so it acts smaller through the scale. Only sizes
-    // that come out whole: hypr refuses a scale that leaves a fraction of a pixel
-    readonly property var sizes: [1, 5 / 6, 3 / 4, 2 / 3, 1 / 2].filter(f => [mon.w * f, mon.h * f].every(x => Math.abs(x - Math.round(x)) < 1e-6))
-        .map(f => ({ w: Math.round(mon.w * f), h: Math.round(mon.h * f), scale: f === 1 ? 0 : +(1 / f).toFixed(6) }))
-    readonly property int sizeIdx: sizes.findIndex(x => x.scale === store.monRes)
+    // Resolution: many screens can't change their real mode (a laptop panel has one), so the screen acts smaller through the scale
+    // on any screen, see sizes.js
+    readonly property var sizes: Sizes.sizes(mon.w, mon.h)
+    readonly property int sizeIdx: sizes.findIndex(x => Math.abs(x.scale - store.monRes) < 1e-4)
     function setSize(i) { store.monRes = sizes[i].scale; monitor(); }
     function windows() {
         const s = store;
