@@ -44,6 +44,7 @@ Singleton {
 
     // ---- раскладка: старт — main-клавиатура из hyprctl, дальше событие activelayout ----
     property string kbd: ""
+    property var keyboardLayouts: []
     property var capsLock: null
     property var numLock: null
     signal keyboardLockChanged(string key, bool enabled)
@@ -58,6 +59,9 @@ Singleton {
                 let keys;
                 try { keys = JSON.parse(text).keyboards; } catch (e) { return; }
                 const main = keys?.find(k => k.main) ?? keys?.[0];
+                const layouts = main?.layout?.split(",") ?? [];
+                const variants = main?.variant?.split(",") ?? [];
+                root.keyboardLayouts = layouts.map((layout, i) => variants[i] ? `${layout} (${variants[i]})` : layout).filter(Boolean);
                 if (!main) return;
                 if (!root.kbd) root.kbd = main.active_keymap ?? "";
                 const caps = root.capsLock;

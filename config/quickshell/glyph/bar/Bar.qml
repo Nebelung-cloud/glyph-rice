@@ -124,12 +124,35 @@ PanelWindow {
             // часы: сбоку столбиком 14 над 32 и день, сверху строкой. Клик — календарь и фокус-таймер (cal/Cal)
             Pile {
                 id: clk
+                readonly property string period: clock.date.getHours() < 12 ? "AM" : "PM"
                 anchors.centerIn: parent
                 TapHandler { onTapped: root.clockClicked() }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                Num { text: Theme.hh(clock.date); font.pixelSize: 30 }
+                Item {
+                    visible: root.vert && !Theme.state.clock24
+                    width: 34
+                    height: 24
+                    Rectangle {
+                        width: parent.width
+                        height: 16
+                        radius: Theme.corner(height / 2)
+                        color: Theme.s2
+                        Lb { anchors.centerIn: parent; text: clk.period; color: Theme.fg; px: 10 }
+                    }
+                }
+                Num {
+                    text: root.vert ? Theme.hh(clock.date).padStart(2, "0") : Theme.hh(clock.date)
+                    font.pixelSize: 30
+                }
                 Num { visible: !root.vert; text: ":"; font.pixelSize: 30 }
                 Num { text: Qt.formatTime(clock.date, "mm"); font.pixelSize: 30 }
+                Lb {
+                    visible: !root.vert && !Theme.state.clock24
+                    leftPadding: 8
+                    text: clk.period
+                    color: Theme.fg
+                    px: 10
+                }
                 Lb {
                     topPadding: root.vert ? 8 : 0
                     leftPadding: root.vert ? 0 : 12

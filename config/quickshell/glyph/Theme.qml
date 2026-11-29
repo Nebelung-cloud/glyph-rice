@@ -190,6 +190,7 @@ Singleton {
             // ---- то, что крутят настройки (prefs) ----
             property var widgets: ["weather", "calendar", "cpu", "player", "buds", "system"] // бенто дома по порядку, см. kinds
             property bool clock24: true
+            property var weatherPlace: null // { label, lat, lon }; null — автоматическое место
             property bool blink: true      // двоеточие часов мигает
             property string name: ""       // в приветствии; пусто — $USER
             property bool grid: true       // сетка точек на обоях

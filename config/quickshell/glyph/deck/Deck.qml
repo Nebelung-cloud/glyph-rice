@@ -165,9 +165,8 @@ Scope {
                             model: Weather.days.slice(1, 5)
                             Column {
                                 required property var modelData
-                                required property int index
                                 width: 41
-                                Lb { anchors.horizontalCenter: parent.horizontalCenter; text: root.en.dayName((clock.date.getDay() + index + 1) % 7, Locale.ShortFormat); px: 10 }
+                                Lb { anchors.horizontalCenter: parent.horizontalCenter; text: root.en.dayName(modelData.date.getUTCDay(), Locale.ShortFormat); px: 10 }
                                 Icon {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     topPadding: lead + 6

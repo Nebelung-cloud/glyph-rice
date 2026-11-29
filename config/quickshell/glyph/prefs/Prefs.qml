@@ -20,10 +20,10 @@ PanelWindow {
 
     property int sel: 0
     signal wallRequested // обои — свой экран (wall/Walls), его открывает shell.qml
-    readonly property var sections: ["HOME", "DECK", "BAR", "LOOK", "STYLE", "WINDOWS", "DISPLAY", "AUDIO", "POWER", "INPUT", "APPS", "NOTIFICATIONS", "IDLE", "SHELL"]
+    readonly property var sections: ["HOME", "DECK", "BAR", "LOOK", "STYLE", "WINDOWS", "DISPLAY", "AUDIO", "POWER", "INPUT", "REGION", "APPS", "NOTIFICATIONS", "IDLE", "SHELL"]
     readonly property string moves: "shift ←→ move · ↵ swap · del drop · drag"
     readonly property string rings: "drag round the rings · scroll"
-    readonly property var hints: [moves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "↵ or click selects an app", "", "drag the marks", ""]
+    readonly property var hints: [moves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "", "↵ or click selects an app", "", "drag the marks", ""]
     readonly property var r: Rules.store
 
     // глифы видов дома, секций deck и трея бара
@@ -144,7 +144,8 @@ PanelWindow {
         stdout: StdioCollector { onStreamFinished: root.shells = text.trim().split("\n").length }
     }
 
-    visible: t > 0
+    // Диалог polkit — обычное окно, ему нужны экран и клавиатура.
+    visible: t > 0 && !region.authorizing
     anchors { left: true; right: true; top: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
@@ -1318,6 +1319,18 @@ PanelWindow {
 
         Page {
             k: 10
+            searchAliases: "region language locale time timezone weather keyboard регион язык локаль время часовой пояс погода город раскладки"
+            searchItems: region.searchItems
+            caption: "region · time · weather · keyboard"
+            RegionPrefs {
+                id: region
+                active: root.shown && parent.visible
+                onSystemChangeFinished: if (root.shown) stage.forceActiveFocus()
+            }
+        }
+
+        Page {
+            k: 11
             searchAliases: "приложения"
             searchItems: appsPrefs.searchItems
             caption: "default apps"
@@ -1325,7 +1338,7 @@ PanelWindow {
         }
 
         Page {
-            k: 11
+            k: 12
             searchAliases: "уведомления"
             searchItems: noticePrefs.searchItems
             caption: "notifications"
@@ -1335,7 +1348,7 @@ PanelWindow {
         // ---- IDLE: шкала минут без ввода. Точки тускнеют на каждом событии: бодр → заперт → экран погас → спит.
         // Метки тянутся вдоль, правее 60 — never ----
         Page {
-            k: 12
+            k: 13
             searchAliases: "простой бездействие"
             searchItems: [
                 ["Lock", lk, "timeout idle блокировка"],
@@ -1398,7 +1411,7 @@ PanelWindow {
 
         // ---- SHELL: знак райса и имя живого шелла; переключатель — приложение Rice ----
         Page {
-            k: 13
+            k: 14
             searchAliases: "оболочка"
             searchItems: [
                 root.shells > 1 && ["Switch shell", switchShell, "rice сменить оболочку"],
