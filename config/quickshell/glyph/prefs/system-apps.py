@@ -5,8 +5,7 @@ import sys
 
 import gi
 
-gi.require_version("GioUnix", "2.0")
-from gi.repository import Gio, GioUnix, GLib
+from gi.repository import Gio, GLib
 
 
 # The first type is the one a linked Glyph shortcut follows.

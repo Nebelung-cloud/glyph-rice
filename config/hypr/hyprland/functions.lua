@@ -79,9 +79,22 @@ local function move_actions(win)
 end
 
 local state = os.getenv("XDG_STATE_HOME")
+local config = os.getenv("XDG_CONFIG_HOME")
 local home = os.getenv("HOME")
 local app_dir = ((state and state ~= "") and state or home .. "/.local/state") .. "/rice/glyph-apps/"
-local system_apps = home .. "/.config/quickshell/glyph/prefs/system-apps.py"
+local system_apps_path = "/quickshell/glyph/prefs/system-apps.py"
+
+local function system_apps()
+    if config and config ~= "" then
+        local path = config .. system_apps_path
+        local file = io.open(path, "r")
+        if file then
+            file:close()
+            return path
+        end
+    end
+    return home .. "/.config" .. system_apps_path
+end
 
 local function shell_arg(value)
     return "'" .. value:gsub("'", "'\\''") .. "'"
@@ -97,7 +110,7 @@ local function launch_app(role, fallback)
     end
     if id and id ~= "" then
         local command = id == "/system"
-            and ("python3 " .. shell_arg(system_apps) .. " launch " .. shell_arg(role))
+            and ("python3 " .. shell_arg(system_apps()) .. " launch " .. shell_arg(role))
             or ("gtk-launch -- " .. shell_arg(id .. ".desktop"))
         hl.exec_cmd(fallback and (command .. " || (" .. fallback .. ")") or command)
     elseif fallback then
