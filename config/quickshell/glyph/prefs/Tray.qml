@@ -19,6 +19,14 @@ Grid {
     property int cur: 0
     signal toggled(string key)
 
+    readonly property var searchItems: ids.map(id => [id, () => focusEntry(id)])
+    function focusEntry(key) {
+        const index = ids.indexOf(key);
+        if (index < 0) return;
+        cur = index;
+        forceActiveFocus();
+    }
+
     activeFocusOnTab: true
     Keys.onPressed: e => {
         const n = ids.length;

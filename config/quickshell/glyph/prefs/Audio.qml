@@ -13,6 +13,7 @@ Row {
     readonly property var outs: devs(true)
     readonly property var ins: devs(false)
     readonly property string caption: `audio · pipewire · ${outs.length} out · ${ins.length} in`
+    readonly property var searchItems: [...output.searchItems, ...input.searchItems]
 
     // hardware only (no app streams), grouped by card: "SSL 2+" + "Line Outputs 1/L + 2/R".
     // A duplex node (a virtual mic-and-speaker) is a sink and a source at once — it goes in both lists
@@ -32,8 +33,8 @@ Row {
 
     spacing: 70
 
-    Side { out: true; label: "output"; node: Sys.sink; list: root.outs } // Sys tracks both
-    Side { out: false; label: "input"; node: Sys.mic; list: root.ins }
+    Side { id: output; out: true; label: "output"; node: Sys.sink; list: root.outs } // Sys tracks both
+    Side { id: input; out: false; label: "input"; node: Sys.mic; list: root.ins }
 
     component Side: Column {
         id: side
@@ -42,6 +43,15 @@ Row {
         required property var node // the default device
         required property var list
         readonly property int cur: list.findIndex(d => d.node === node)
+        readonly property var searchItems: out ? [
+            ["Output device", box, "speakers headphones sink динамики наушники"],
+            gain.enabled && ["Output volume", gain, "speakers sound громкость"],
+            mute.enabled && ["Mute output", mute, "speakers sound выключить звук"]
+        ] : [
+            ["Input device", box, "source microphone микрофон"],
+            gain.enabled && ["Microphone volume", gain, "input gain громкость микрофона"],
+            mute.enabled && ["Mute microphone", mute, "input выключить микрофон"]
+        ]
         function pick(i) {
             const n = list[(i + list.length) % list.length]?.node;
             if (!n) return;
@@ -65,6 +75,7 @@ Row {
         Row {
             spacing: 36
             Dial {
+                id: gain
                 enabled: !!side.node?.audio
                 size: 200
                 n: 48
@@ -80,6 +91,7 @@ Row {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 22
                 Toggle {
+                    id: mute
                     enabled: !!side.node?.audio
                     width: 200
                     text: "mute"

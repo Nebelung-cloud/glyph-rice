@@ -9,6 +9,16 @@ Row {
 
     property bool active: false
     readonly property var modes: ["all", "quiet", "off"]
+    readonly property var searchItems: [
+        [capsLock.text, capsLock, "капс индикатор клавиатура"],
+        [layout.text, layout, "language раскладка язык"],
+        [numLock.text, numLock, "числовая клавиатура"],
+        [charging.text, charging, "power зарядка"],
+        [lowBattery.text, lowBattery, "battery низкий заряд батарея"],
+        [fullscreen.text, fullscreen, "полноэкранный режим"],
+        [dnd.text, dnd, "dnd не беспокоить"],
+        ["App notifications", search, "per app уведомления приложений"]
+    ]
     spacing: 54
 
     function stepMode(app, step, wrap = false) {
@@ -21,13 +31,14 @@ Row {
         width: 390
         spacing: 12
         Lb { text: "pop-ups" }
-        Toggle { width: parent.width; text: "Caps Lock"; on: Theme.state.notifyCapsLock; onFlip: Theme.state.notifyCapsLock = !on }
-        Toggle { width: parent.width; text: "Keyboard layout"; on: Theme.state.notifyLayout; onFlip: Theme.state.notifyLayout = !on }
-        Toggle { width: parent.width; text: "Num Lock"; on: Theme.state.notifyNumLock; onFlip: Theme.state.notifyNumLock = !on }
+        Toggle { id: capsLock; width: parent.width; text: "Caps Lock"; on: Theme.state.notifyCapsLock; onFlip: Theme.state.notifyCapsLock = !on }
+        Toggle { id: layout; width: parent.width; text: "Keyboard layout"; on: Theme.state.notifyLayout; onFlip: Theme.state.notifyLayout = !on }
+        Toggle { id: numLock; width: parent.width; text: "Num Lock"; on: Theme.state.notifyNumLock; onFlip: Theme.state.notifyNumLock = !on }
         Row {
             width: parent.width
             spacing: 12
             Toggle {
+                id: charging
                 width: (parent.width - parent.spacing) / 2
                 text: "Charging"
                 on: Theme.state.notifyPower
@@ -37,14 +48,15 @@ Row {
                 }
             }
             Toggle {
+                id: lowBattery
                 width: (parent.width - parent.spacing) / 2
                 text: "Low battery"
                 on: Theme.state.notifyLowBattery ?? Theme.state.notifyPower
                 onFlip: Theme.state.notifyLowBattery = !on
             }
         }
-        Toggle { width: parent.width; text: "Over fullscreen"; on: Theme.state.notifyFullscreen; onFlip: Theme.state.notifyFullscreen = !on }
-        Toggle { width: parent.width; text: "Do not disturb"; on: Theme.state.dnd; onFlip: Theme.state.dnd = !on }
+        Toggle { id: fullscreen; width: parent.width; text: "Over fullscreen"; on: Theme.state.notifyFullscreen; onFlip: Theme.state.notifyFullscreen = !on }
+        Toggle { id: dnd; width: parent.width; text: "Do not disturb"; on: Theme.state.dnd; onFlip: Theme.state.dnd = !on }
     }
 
     Column {
