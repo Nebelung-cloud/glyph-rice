@@ -223,7 +223,15 @@ PanelWindow {
                         Tile { icon: "\u{F050E}"; name: "dark"; on: !Theme.light; onClicked: Theme.setLight(!Theme.light) }
                     }
 
-                    Rec { width: parent.width; visible: root.pick === "rec"; onTouched: root.pin(); onStart: { root.close(); Sys.toggleRec(); } }
+                    // настройки записи выезжают высотой, как список сетей/устройств. Отступ над панелькой — внутри: Column вставил бы свой рывком
+                    Item {
+                        width: parent.width
+                        height: root.pick === "rec" ? rec.height + 16 : 0
+                        Behavior on height { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        visible: height > 0
+                        clip: true
+                        Rec { id: rec; y: 16; width: parent.width; onTouched: root.pin(); onStart: { root.close(); Sys.toggleRec(); } }
+                    }
 
                     Slider { icon: "\u{F00E0}"; visible: Sys.hasBri; value: Sys.bri; onMoved: v => Sys.setBri(v) }
                     Slider { icon: Sys.muted ? "\u{F075F}" : "\u{F057E}"; value: Sys.muted ? 0 : Sys.vol; onMoved: v => Sys.setVol(v) }
