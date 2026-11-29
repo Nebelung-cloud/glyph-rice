@@ -21,11 +21,12 @@ PanelWindow {
     function reply(ok) {
         const a = cur;
         if (!a) return;
-        asks = asks.slice(1);
-        if (a.kind === "show") return;
+        // read before dropping the question: changing asks swaps cur and the Repeater destroys its fields at once
         const values = {};
         if (ok && a.kind === "secret") a.fields.forEach((f, i) => values[f.key] = fields.itemAt(i)?.text ?? "");
         if (ok && (a.kind === "pin" || a.kind === "passkey")) values.pin = pin.text.trim();
+        asks = asks.slice(1);
+        if (a.kind === "show") return;
         agent.write(JSON.stringify({ id: a.id, ok, values }) + "\n");
     }
 
