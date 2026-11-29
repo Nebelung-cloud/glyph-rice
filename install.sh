@@ -11,7 +11,7 @@ BACKUP="$HOME/.dots-backup-$(date +%F_%H-%M-%S)"
 
 PACMAN=(
     # база
-    base-devel git curl jq python
+    base-devel git curl jq python python-gobject
     # сессия
     hyprland hypridle hyprsunset hyprpicker xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
     sddm quickshell polkit-gnome gnome-keyring geoclue upower xdg-user-dirs
@@ -23,7 +23,7 @@ PACMAN=(
     # терминал и консоль
     kitty fish starship fastfetch btop cava eza zoxide direnv
     # приложения из variables.lua
-    thunar pavucontrol
+    thunar pavucontrol gtk3 # gtk-launch for Prefs → Apps
     # шрифты (cjk — каомодзи в Charms), иконки (Papirus-Dark — основа темы папок Rice), тёмная база для gtk.css
     ttf-jetbrains-mono-nerd noto-fonts noto-fonts-cjk noto-fonts-emoji papirus-icon-theme adw-gtk-theme
 )

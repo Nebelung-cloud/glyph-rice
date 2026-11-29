@@ -79,12 +79,16 @@ Weather (home, deck, lock) comes from open-meteo; the place is looked up by your
 | `fonts/` | `~/.local/share/fonts/glyph` |
 | `sddm/glyph/` | copied to `/usr/share/sddm/themes/glyph` (the `sddm` user can't read your home), set in `/etc/sddm.conf.d/zz-glyph.conf`; to undo, delete both |
 
-Monitor, backlight, GPU and sensors are detected. Keyboard layouts are in `hypr/hyprland/input.lua`,
-default apps in `hypr/variables.lua`. For an optional Buds image, add `<device-name>.png` to `quickshell/glyph/buds/`:
+Monitor, backlight, GPU and sensors are detected. Keyboard layouts are in `hypr/hyprland/input.lua`.
+For an optional Buds image, add `<device-name>.png` to `quickshell/glyph/buds/`:
 lowercase, with punctuation and spaces replaced by a single hyphen (e.g. `Nothing Ear (3)` → `nothing-ear-3.png`).
 Glyph tries your Bluetooth alias first, then the hardware name, then shows a headphones icon.
 Your own binds and overrides go in `hypr/user.lua`: it's gitignored, so `git pull` never touches it.
-Apps for the special workspaces and the editor are read when you press the key, so `user.lua` can swap them:
+**Prefs → Apps → System** sets the desktop defaults for web and email links, folders, plain text, PDF, and common
+image, audio, and video formats. **Shortcuts** sets what Glyph launches for hotkeys and special workspaces.
+The browser, file manager, and editor shortcuts can **Follow system default**. Shortcut choices apply on the next
+keypress. **Use Hyprland config** restores the command from `hypr/variables.lua` or your override in `hypr/user.lua`.
+Custom commands with arguments can still go in `hypr/user.lua`:
 
 ```lua
 local apps = require("variables").apps
@@ -101,7 +105,7 @@ hl.bind("SUPER + G", hl.dsp.global("shell:game"))  -- game mode has no key by de
 
 | | |
 |---|---|
-| **Shell** | `quickshell` 0.3.1+ (Qt 6.9+) · `hyprland` 0.56+ · `hypridle` · `hyprsunset` · `xdg-desktop-portal-hyprland` · `jq` · `curl` · `python3` · `libqalculate` |
+| **Shell** | `quickshell` 0.3.1+ (Qt 6.9+) · `hyprland` 0.56+ · `hypridle` · `hyprsunset` · `xdg-desktop-portal-hyprland` · `jq` · `curl` · `python3` · `python-gobject` · `libqalculate` · `gtk-launch` (GTK 3) |
 | **System** | `sddm` 0.21+ (Qt 6 greeter) · `networkmanager` · `bluez` · `blueman` (Bluetooth pairing agent) · `pipewire` · `pipewire-pulse` · `pipewire-alsa` · `wireplumber` · `upower` · `power-profiles-daemon` · `brightnessctl` · `libnotify` · `playerctl` · `polkit-gnome` · `gnome-keyring` · `geoclue` |
 | **Capture** | `grim` · `slurp` · `imagemagick` · `libvips` · `gpu-screen-recorder` · `cliphist` · `wl-clipboard` |
 | **Terminal** | `kitty` · `fish` · `starship` · `fastfetch` · `btop` · `cava` · `eza` · `zoxide` · `direnv` |

@@ -152,12 +152,12 @@ hl.bind(vars.kbCommunicationWs, fn.toggle_special("communication"))
 hl.bind(vars.kbTodoWs, fn.toggle_special("todo"))
 
 -- Apps
-hl.bind(vars.kbTerminal, function() hl.exec_cmd(vars.terminal) end) -- при нажатии: user.lua может сменить vars.terminal
-hl.bind(vars.kbBrowser, hl.dsp.exec_cmd(vars.browser))
-hl.bind(vars.kbEditor, function() if vars.apps.editor then hl.exec_cmd(vars.apps.editor) end end)
+hl.bind(vars.kbTerminal, function() fn.launch_app("terminal", vars.terminal) end)
+hl.bind(vars.kbBrowser, function() fn.launch_app("browser", vars.browser) end)
+hl.bind(vars.kbEditor, function() fn.launch_app("editor", vars.apps.editor) end)
 hl.bind(vars.kbQuickNote, hl.dsp.global("shell:note")) -- панель быстрых заметок
-hl.bind(vars.kbFileExplorer, hl.dsp.exec_cmd(vars.fileExplorer))
-hl.bind("CTRL + ALT + V", hl.dsp.exec_cmd(vars.audioSettings))
+hl.bind(vars.kbFileExplorer, function() fn.launch_app("files", vars.fileExplorer) end)
+hl.bind("CTRL + ALT + V", function() fn.launch_app("audio", vars.audioSettings) end)
 
 -- Utilities
 hl.bind("Print", hl.dsp.global("shell:shot"))

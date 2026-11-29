@@ -20,10 +20,10 @@ PanelWindow {
 
     property int sel: 0
     signal wallRequested // обои — свой экран (wall/Walls), его открывает shell.qml
-    readonly property var sections: ["HOME", "DECK", "BAR", "LOOK", "STYLE", "WINDOWS", "DISPLAY", "AUDIO", "POWER", "INPUT", "NOTIFICATIONS", "IDLE", "SHELL"]
+    readonly property var sections: ["HOME", "DECK", "BAR", "LOOK", "STYLE", "WINDOWS", "DISPLAY", "AUDIO", "POWER", "INPUT", "APPS", "NOTIFICATIONS", "IDLE", "SHELL"]
     readonly property string moves: "shift ←→ move · ↵ swap · del drop · drag"
     readonly property string rings: "drag round the rings · scroll"
-    readonly property var hints: [moves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "", "drag the marks", ""]
+    readonly property var hints: [moves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "↵ or click selects an app", "", "drag the marks", ""]
     readonly property var r: Rules.store
 
     // глифы видов дома, секций deck и трея бара
@@ -1318,6 +1318,14 @@ PanelWindow {
 
         Page {
             k: 10
+            searchAliases: "приложения"
+            searchItems: appsPrefs.searchItems
+            caption: "default apps"
+            AppPrefs { id: appsPrefs; active: root.shown && parent.visible }
+        }
+
+        Page {
+            k: 11
             searchAliases: "уведомления"
             searchItems: noticePrefs.searchItems
             caption: "notifications"
@@ -1327,7 +1335,7 @@ PanelWindow {
         // ---- IDLE: шкала минут без ввода. Точки тускнеют на каждом событии: бодр → заперт → экран погас → спит.
         // Метки тянутся вдоль, правее 60 — never ----
         Page {
-            k: 11
+            k: 12
             searchAliases: "простой бездействие"
             searchItems: [
                 ["Lock", lk, "timeout idle блокировка"],
@@ -1390,7 +1398,7 @@ PanelWindow {
 
         // ---- SHELL: знак райса и имя живого шелла; переключатель — приложение Rice ----
         Page {
-            k: 12
+            k: 13
             searchAliases: "оболочка"
             searchItems: [
                 root.shells > 1 && ["Switch shell", switchShell, "rice сменить оболочку"],
