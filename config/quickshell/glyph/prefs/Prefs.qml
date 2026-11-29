@@ -915,7 +915,7 @@ PanelWindow {
                         Row {
                             Repeater {
                                 id: variants
-                                    model: tint.block("variant").length
+                                model: tint.block("variant").length
                                 Swatch { id: vw; item: tint.block("variant")[index] ?? ({ name: "" }); onPeekChanged: tint.peek(vw) }
                             }
                         }

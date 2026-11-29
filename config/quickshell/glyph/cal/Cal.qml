@@ -79,7 +79,13 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 12
                         Num { anchors.verticalCenter: parent.verticalCenter; text: root.en.standaloneMonthName(root.month.getMonth(), Locale.ShortFormat); font.pixelSize: 44 }
-                        Lb { anchors.verticalCenter: parent.verticalCenter; text: root.month.getFullYear() }
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenterOffset: 7
+                            spacing: 2
+                            Lb { text: root.month.getFullYear() }
+                            Lb { text: String(root.month.getMonth() + 1).padStart(2, "0"); px: 10 }
+                        }
                         TapHandler { onTapped: root.shift = 0 }
                     }
                     Row {

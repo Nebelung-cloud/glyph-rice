@@ -323,7 +323,7 @@ Row {
                         width: ListView.view.width
                         height: 46
                         radius: Theme.corner(12)
-                        color: ListView.isCurrentItem || hover.hovered ? Theme.s2 : "transparent"
+                        color: ListView.isCurrentItem || optionHover.hovered ? Theme.s2 : "transparent"
                         Lb {
                             anchors { left: parent.left; right: parent.right; margins: 14; verticalCenter: parent.verticalCenter }
                             text: option.modelData.label
@@ -331,7 +331,7 @@ Row {
                             color: Theme.fg
                             px: 14
                         }
-                        HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+                        HoverHandler { id: optionHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: {
                                 choices.currentIndex = option.index;

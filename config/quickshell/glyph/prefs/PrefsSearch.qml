@@ -28,6 +28,7 @@ Stage {
         return items;
     }
     readonly property var matches: {
+        if (!visible) return [];
         const query = input.text.trim().toLowerCase().replace(/\s+/g, " ");
         if (!query) return groups;
         const words = query.split(" ");
@@ -48,9 +49,9 @@ Stage {
     function open(initialText) {
         input.text = initialText;
         input.cursorPosition = input.length;
+        visible = true;
         results.currentIndex = 0;
         results.positionViewAtBeginning();
-        visible = true;
         input.forceActiveFocus();
     }
 
@@ -68,6 +69,7 @@ Stage {
     Rectangle {
         anchors.fill: parent
         color: Theme.scrim
+        HoverHandler { blocking: true }
         MouseArea {
             anchors.fill: parent
             onClicked: mouse => {
