@@ -997,7 +997,7 @@ PanelWindow {
             }
             Opt {
                 title: "Hide password length"
-                hint: "Three pulsing dots while you type, not one per letter."
+                hint: "Each key lights a random dot of six, not one dot per letter."
                 about: "Someone looking over your shoulder can't count the letters of your password."
                 value: Theme.state.lockHideLen ? "on" : "off"
                 Switch { on: Theme.state.lockHideLen; onFlip: look.flip("lockHideLen") }

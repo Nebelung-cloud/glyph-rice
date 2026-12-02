@@ -229,7 +229,7 @@ Singleton {
             property bool homeClock: true  // home shows the clock and date (prefs → LOOK → on home)
             property bool homeHello: true  // … the greeting and the line under it
             property bool homeBento: true  // … the widgets
-            property bool lockHideLen: false // lock: three fixed dots while typing, the password's length doesn't show
+            property bool lockHideLen: false // lock: each key lights a random one of six dots, the password's length doesn't show
             property bool lockOneScreen: false // lock: the full lock only on the screen in focus, the others go plain
             property bool autoGame: true   // a fullscreen game turns on game mode and do not disturb (services/Game)
             property var gameAuto: null    // services/Game — what game mode and dnd were before it, null when it's not holding them
