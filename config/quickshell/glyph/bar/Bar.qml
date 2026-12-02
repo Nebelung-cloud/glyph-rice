@@ -27,8 +27,11 @@ PanelWindow {
     readonly property bool right_: Theme.barRight
     readonly property bool vert: Theme.state.barAt !== "top" // anything but top is at the side
     anchors { left: !right_; right: right_ || !vert; top: true; bottom: vert }
-    implicitWidth: Math.ceil(78 * Theme.s)  // at the side
-    implicitHeight: Math.ceil(78 * Theme.s) // on top
+    // the glow needs room past the pill on the windows' side, or the window edge cuts it; the exclusive zone stays the bar's 78
+    readonly property int glowPad: Theme.state.barGlow ? 20 : 0 // = the glow's blurMax
+    implicitWidth: Math.ceil((78 + glowPad) * Theme.s)  // at the side
+    implicitHeight: Math.ceil((78 + glowPad) * Theme.s) // on top
+    exclusiveZone: Math.ceil(78 * Theme.s)
     // auto-hide, experimental, for OLEDs (burn-in): Theme.state.barHide lists the screens. Hidden: no exclusive zone, input only on a 2 px strip at the
     // edge. Rest there and the pill slides in over the windows; leave it and it slides back out. From Isaqdn03/glyph-rice
     // barHideBusy: hide only while this monitor's workspace has windows (from malievo, Nebelung-cloud/glyph-rice#32)
@@ -38,13 +41,13 @@ PanelWindow {
     readonly property bool shown: !autoHide || hov || powOpen || pop.visible || Sys.barMenu
     property real slide: shown ? 1 : 0
     Behavior on slide { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
-    exclusionMode: autoHide ? ExclusionMode.Ignore : ExclusionMode.Auto
+    exclusionMode: autoHide ? ExclusionMode.Ignore : ExclusionMode.Normal
     mask: Region { item: root.shown ? hitAll : hitEdge }
     onAutoHideChanged: hov = false
     Timer { id: showT; interval: 150; onTriggered: root.hov = true }
     Timer { id: hideT; interval: 500; onTriggered: root.hov = false }
     Item { id: hitEdge; x: root.right_ ? root.width - 2 : 0; width: root.vert ? 2 : parent.width; height: root.vert ? parent.height : 2 }
-    Item { id: hitAll; anchors.fill: parent }
+    Item { id: hitAll; x: root.right_ ? root.width - width : 0; width: root.vert ? root.exclusiveZone : parent.width; height: root.vert ? parent.height : root.exclusiveZone }
     color: "transparent"
     WlrLayershell.namespace: "glyph-bar"
 
@@ -119,7 +122,7 @@ PanelWindow {
         Rectangle {
             id: pill
             // a 14 gap — on the screen-edge side; auto-hide slides it off that edge
-            x: (root.right_ ? 0 : 14) + (root.vert ? (root.right_ ? 80 : -80) * (1 - root.slide) : 0)
+            x: (root.right_ ? root.glowPad : 14) + (root.vert ? (root.right_ ? 80 : -80) * (1 - root.slide) : 0)
             visible: root.slide > 0
             y: 14 + (root.vert ? 0 : -80 * (1 - root.slide))
             width: root.vert ? 64 : parent.width - 28
