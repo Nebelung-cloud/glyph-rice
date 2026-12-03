@@ -27,7 +27,7 @@ return {
     audioSettings              = "pavucontrol",
     -- programs for special workspaces (launched if it's empty) and the editor. Binds read them on keypress,
     -- so yours go in user.lua: require("variables").apps.editor = "codium". Not installed — an empty
-    -- workspace opens. telegram and spotify are extras in install.sh
+    -- workspace opens. install.sh writes the apps you picked into a block at the top of user.lua
     apps                       = {
         sysmon        = "kitty --class btop -T btop btop",
         music         = "spotify-launcher",
@@ -116,7 +116,7 @@ return {
     -- Apps
     kbTerminal                 = "SUPER + T",
     kbBrowser                  = "SUPER + W",
-    kbEditor                   = "SUPER + SHIFT + K",
+    kbEditor                   = "SUPER + C",
     kbFileExplorer             = "SUPER + E",
 
     -- Misc
