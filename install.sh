@@ -299,7 +299,7 @@ pick_login() {
         "greeter|Lock greeter|Looks like the lock screen: big dot clock, password field. Through greetd. Recommended." \
         "dial|Dial greeter|A camera dial and tachometer that revs as you type, by Nebelung. Through greetd, no SDDM." \
         "sddm|SDDM dial theme|The same dial as the original SDDM theme. Installs SDDM, which the Dial greeter avoids." \
-        "keep|Keep what I have|${dm:-No display manager}: nothing changes."
+        "keep|Keep my current login screen|${dm:-No display manager}: nothing changes. Pick this if you also use other desktops and like the login screen you have."
     LOGIN=$PICKED
 }
 
@@ -368,10 +368,10 @@ other_apps() { # ticked apps no key opens
 }
 
 summary() {
-    local label
+    local label dm; dm=$(current_dm)
     while :; do
         head1 "Summary"
-        case "$LOGIN" in greeter) label="Lock greeter (greetd)" ;; dial) label="Dial greeter (greetd)" ;; sddm) label="SDDM dial theme" ;; *) label="keep what you have" ;; esac
+        case "$LOGIN" in greeter) label="Lock greeter (greetd)" ;; dial) label="Dial greeter (greetd)" ;; sddm) label="SDDM dial theme" ;; *) label="keep my current one${dm:+ ($dm)}" ;; esac
         printf '  %-16s %s\n' "login screen" "$label" "file manager" "$FILES" "browser" "$BROWSER" "Super+D chat" "$CHAT" "Super+C editor" "$EDITOR_APP" "Super+M music" "$MUSIC" "other apps" "$(other_apps)" "extras" "${EXTRAS[*]:-none}" "old files go to" "$BACKUP"
         printf '\n'
         if [ "$LOGIN" != keep ] && [ -n "$(current_dm)" ] && [ "$(current_dm)" != "$([ "$LOGIN" = sddm ] && echo sddm || echo greetd)" ]; then
