@@ -81,6 +81,30 @@ head1() { printf '\n%s%s%s\n\n' "$BOLD" "$*" "$OFF"; }
 run() {
     if [ "$DRY" = 1 ]; then printf '  %swould run:%s %s\n' "$DIM" "$OFF" "$*"; else "$@"; fi
 }
+LOG="$STATE/install.log" SKIPPED=() SPIN="" KEEPER=""
+# step <label> <cmd…>: a long command as one line, a spinner then ✓ or ✗; its output goes to $LOG.
+# stdin is /dev/null, so a prompt nobody would see fails at once instead of hanging. On failure: the log's tail, and the status for the caller
+step() {
+    local label=$1 rc=0 from; shift
+    if [ "$DRY" = 1 ]; then run "$@"; return; fi
+    if [ -z "${LOG_OPEN:-}" ]; then mkdir -p "$STATE"; : >"$LOG"; LOG_OPEN=1; fi
+    from=$(wc -l <"$LOG")
+    printf '\n$ %s\n' "$*" >>"$LOG"
+    if [ -t 1 ]; then
+        ( trap - ERR; set +e; f='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' i=0; while :; do printf '\r  %s %s' "${f:i++%10:1}" "$label"; sleep 0.1; done ) &
+        SPIN=$!
+    fi
+    "$@" >>"$LOG" 2>&1 </dev/null || rc=$?
+    if [ -n "$SPIN" ]; then kill "$SPIN" 2>/dev/null || true; wait "$SPIN" 2>/dev/null || true; SPIN=""; printf '\r\e[2K'; fi
+    if [ "$rc" = 0 ]; then printf '  ✓ %s\n' "$label"; return 0; fi
+    printf '  %s✗%s %s\n' "$RED" "$OFF" "$label"
+    tail -n +$((from + 2)) "$LOG" | tail -n 15 | sed 's/^/    /'
+    printf '    %sAll of its output: %s%s\n' "$DIM" "$LOG" "$OFF"
+    return "$rc"
+}
+skip() { SKIPPED+=("$*"); } # an optional part that failed; finish lists them
+# the spinner ignores Ctrl+C (a background job), so it goes here too
+trap '[ -z "$SPIN" ] || kill "$SPIN" 2>/dev/null; [ -z "$KEEPER" ] || kill "$KEEPER" 2>/dev/null; true' EXIT
 
 # ---- menus: arrows or j/k move, space ticks, enter confirms. No extra packages, so they work before anything is installed ----
 key() {
@@ -235,6 +259,7 @@ strata_present() { command -v strata >/dev/null || [ -x "$HOME/.local/bin/strata
 check_machine() {
     head1 "Checking this machine"
     command -v pacman >/dev/null || { say "This installer needs an Arch-based system. On another distro: $0 --links, and install the packages from the README yourself."; exit 1; }
+    # shellcheck source=/dev/null # the distro's file, not ours
     note "system:    $(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}")"
     note "memory:    $(awk '/MemTotal/ {printf "%.1f GB", $2/1048576}' /proc/meminfo)$(awk '/MemTotal/ && $2 < 7500000 {print " · Lite mode turns on by itself"}' /proc/meminfo)"
     note "graphics:  $(lspci 2>/dev/null | grep -E 'VGA|3D' | sed -E 's/^[^:]*: *[^:]*: *//' | cut -c1-60 | paste -sd'·' || echo unknown)"
@@ -402,9 +427,9 @@ sudo_once() {
     fi
     ( trap - ERR; set +e; while kill -0 $$ 2>/dev/null; do sudo -n true; sleep 50; done ) >/dev/null 2>&1 &
     KEEPER=$!
-    trap '[ -z "$KEEPER" ] || kill "$KEEPER" 2>/dev/null || true' EXIT
 }
 
+# shellcheck disable=SC2207,SC2046 # package names: one per word, never a glob
 packages() {
     head1 "Installing packages"
     local main=("${PACMAN[@]}") aur=("${AUR[@]}") p
@@ -418,32 +443,33 @@ packages() {
     # pulseaudio modules require pulseaudio itself — pacman wouldn't let it be replaced with pipewire-pulse.
     # As a list, not grep '^pulseaudio-': pulseaudio-alsa and pulseaudio-qt live fine with pipewire
     local pa; pa=$(pacman -Qq pulseaudio-{bluetooth,jack,lirc,rtp,zeroconf,equalizer,equalizer-ladspa} 2>/dev/null || true)
-    [ -z "$pa" ] || run sudo pacman -R --noconfirm $pa
+    # shellcheck disable=SC2086 # one package per word
+    [ -z "$pa" ] || step "Removing PulseAudio's modules" sudo pacman -R --noconfirm $pa
     # --noconfirm answers «no» to replacing it, so it goes first; pipewire-pulse takes over in the next step
-    if pacman -Q pulseaudio &>/dev/null; then run sudo pacman -Rdd --noconfirm pulseaudio; fi
-    # an old keyring rejects new packages as badly signed, a common stop on a fresh system
-    run sudo pacman -Sy --needed --noconfirm archlinux-keyring || note "Keyring not updated, continuing."
-    # a real conflict can't be answered for you: only then does pacman get to ask
-    if ! run sudo pacman -Syu --needed --noconfirm "${main[@]}"; then
+    if pacman -Q pulseaudio &>/dev/null; then step "Removing PulseAudio (PipeWire takes over)" sudo pacman -Rdd --noconfirm pulseaudio; fi
+    # an old keyring rejects new packages as badly signed, a common stop on a fresh system. -Sy alone is safe here: the -Syu below follows at once
+    step "Updating the package keys" sudo pacman -Sy --needed --noconfirm archlinux-keyring || skip "Package keys not updated (archlinux-keyring)"
+    # a real conflict can't be answered for you: only then does pacman get to ask, on the screen
+    if ! step "Updating the system and installing packages" sudo pacman -Syu --needed --noconfirm "${main[@]}"; then
         say "pacman needs a decision, so here it is:"
         run sudo pacman -Syu --needed "${main[@]}"
     fi
-    # optional: a Flatpak that fails to update doesn't stop the install
-    if command -v flatpak >/dev/null; then run flatpak update -y --noninteractive || note "Flatpak: not everything updated, continuing."; fi
+    if command -v flatpak >/dev/null; then step "Updating Flatpak apps" flatpak update -y --noninteractive || skip "Flatpak apps not updated"; fi
 
-    if ! command -v yay >/dev/null; then
-        say "yay, for packages from the AUR"
-        if [ "$DRY" = 1 ]; then
-            note "would build yay-bin from aur.archlinux.org"
-        else
-            local tmp; tmp="$(mktemp -d)"
-            git clone --depth 1 https://aur.archlinux.org/yay-bin.git "$tmp/yay-bin"
-            (cd "$tmp/yay-bin" && makepkg -si --noconfirm)
-            rm -rf "$tmp"
-        fi
+    # the AUR is optional: if it fails, services and links are installed anyway
+    if ! command -v yay >/dev/null && ! step "Building yay, for packages from the AUR" build_yay; then
+        skip "AUR packages, yay could not be built: ${aur[*]}"
+        return 0
     fi
-    # the AUR is optional: a package failed — services and links are installed anyway
-    run yay -S --needed --noconfirm "${aur[@]}" || say "AUR: not everything installed, see above"
+    # no tty on stdin: yay's menus would read EOF and quit, so every one gets its answer here
+    step "Installing packages from the AUR" yay -S --needed --noconfirm --answerclean None --answerdiff None --answeredit None "${aur[@]}" \
+        || skip "Some AUR packages, from: ${aur[*]}"
+}
+build_yay() {
+    local tmp rc=0; tmp="$(mktemp -d)"
+    { git clone --depth 1 https://aur.archlinux.org/yay-bin.git "$tmp/yay-bin" && (cd "$tmp/yay-bin" && makepkg -si --noconfirm); } || rc=$?
+    rm -rf "$tmp"
+    return "$rc"
 }
 
 services() {
@@ -451,18 +477,19 @@ services() {
     # one that can't be enabled (tlp holds power-profiles-daemon's place, no user session yet) shouldn't stop the rest
     local s
     for s in NetworkManager bluetooth power-profiles-daemon; do
-        run sudo systemctl enable "$s" || say "Could not enable $s, see above. The rest continues."
+        step "Turning on $s" sudo systemctl enable "$s" || skip "$s is not turned on"
     done
     for s in pipewire-pulse.socket wireplumber ydotool; do
-        run systemctl --user enable "$s" || say "Could not enable $s for your user, see above. The rest continues."
+        step "Turning on $s for you" systemctl --user enable "$s" || skip "$s is not turned on for your user"
     done
     run sudo usermod -aG video "$USER" # brightnessctl
     uinput_rule
     run xdg-user-dirs-update || true
     pacman_hook
     case " ${EXTRAS[*]:-} " in *" firewall "*)
-        run sudo systemctl enable --now ufw
-        run sudo ufw --force enable ;; # --force: it would stop to ask otherwise
+        # --force: it would stop to ask otherwise
+        { step "Turning on the firewall" sudo systemctl enable --now ufw && step "Turning on the firewall's rules" sudo ufw --force enable; } \
+            || skip "The firewall (ufw) is not on" ;;
     esac
 }
 
@@ -502,7 +529,7 @@ links() {
             [ -e "$HOME/Pictures/Wallpapers/${w##*/}" ] || run cp "$w" "$HOME/Pictures/Wallpapers/"
         done ;;
     esac
-    run fc-cache -f
+    step "Refreshing the font list" fc-cache -f
     command -v gsettings >/dev/null || return 0 # --links on a system without GNOME schemas
     # dark mode for browsers, Electron and libadwaita (via the portal) and a dark gtk3 base under our gtk.css
     # outside a session there's no dbus yet, and the shell sets these again at first login
@@ -610,10 +637,10 @@ switch_dm() { # switch_dm <new>: remembers the old one for --uninstall
 login_screen() {
     case "$LOGIN" in
         greeter)
-            run sudo "$DOTS/config/greeter/install.sh"
+            step "Installing the Lock login screen" sudo "$DOTS/config/greeter/install.sh"
             switch_dm greetd ;;
         dial)
-            run sudo "$DOTS/config/greeter-dial/install.sh"
+            step "Installing the Dial login screen" sudo "$DOTS/config/greeter-dial/install.sh"
             switch_dm greetd ;;
         sddm)
             sddm_theme
@@ -660,6 +687,11 @@ EOF
     case " ${EXTRAS[*]:-} " in
         *" firefox-theme "*) printf '\n  Firefox: add the Pywalfox add-on from addons.mozilla.org. Do not run "pywalfox install" yourself.\n' ;;
     esac
+    if [ "${#SKIPPED[@]}" -gt 0 ]; then
+        printf '\n  %sSkipped, the rest is installed:%s\n' "$BOLD" "$OFF"
+        printf '    · %s\n' "${SKIPPED[@]}"
+        printf '  Details: %s. Run this again to retry: it is safe to repeat.\n' "$LOG"
+    fi
     return 0
 }
 
@@ -777,10 +809,12 @@ fix_plasma() { # things that worked under Plasma because Plasma's own helpers we
                 done
                 if [ -z "$p" ]; then note "Skipped $name."; continue; fi
                 if [ "$DRY" = 1 ]; then note "would save the password for $name"; continue; fi
+                # shellcheck disable=SC2015 # say never fails
                 nmcli connection modify "$u" 802-11-wireless-security.psk-flags 0 802-11-wireless-security.psk "$p" connection.permissions "" \
                     && say "Saved $name." || say "Could not save $name, see above."
             elif [ "$DRY" = 1 ]; then note "would make $name connect before login"
             else
+                # shellcheck disable=SC2015 # say never fails
                 nmcli connection modify "$u" connection.permissions "" && say "$name now connects before login." || say "Could not change $name, see above."
             fi
         done
@@ -806,6 +840,7 @@ fix_plasma() { # things that worked under Plasma because Plasma's own helpers we
 
 report() { # safe to paste: nothing here names a network, a device or a password
     set +eE +o pipefail; trap - ERR # a report keeps going past anything it can't read
+    # shellcheck source=/dev/null # the distro's file, not ours
     printf '== system\n%s · %s\n' "$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}")" "$(uname -r)"
     printf 'version: %s\n' "$(git -C "$DOTS" rev-parse --short HEAD 2>/dev/null)"
     printf 'hyprland: %s\n' "$(hyprctl version -j 2>/dev/null | jq -r .tag 2>/dev/null)"
