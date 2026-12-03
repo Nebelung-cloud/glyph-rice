@@ -1,31 +1,202 @@
-# glyph: ~/dir › — каталог серым, стрелка белая, ошибка красная. Цвета — номерами ANSI, светлая тема kitty их переставит.
-# ~/.config/starship.toml ссылается сюда, пока жив glyph (rice)
+# glyph (Nothing × Caelestia): кружочки-диоды Nothing (● ○ ◉ ◎ ◌ ·), путь и диод — слева,
+# git, рантаймы, длительность и время — справа (right_format).
+# Палитра: строгий монохром Nothing (только именованные ANSI — kitty в светлой теме меняет 0↔15 и 7↔8),
+# красный — только на тревогу (ошибка, конфликт, rebase/merge, root, SSH, sudo, RO, разряд батареи).
+# ~/.config/starship.toml ссылается сюда, пока жив glyph (rice).
+
 add_newline = false
-format = "$directory$git_branch$git_status$cmd_duration$character"
+continuation_prompt = "[○](bright-black) "
+
+format = """$nix_shell$container($hostname$username$localip[·](bright-black) )$shlvl$directory$jobs$sudo$status$character"""
+
+right_format = """($git_branch$git_commit$git_state$git_status$git_metrics [·](bright-black) )$direnv$nodejs$bun$deno$python$rust$golang$lua$c$docker_context$cmd_duration$battery$time"""
+
+# ---- левая строка ввода (путь + оперативные сигналы + диод Nothing) ----
+
+[nix_shell]
+impure_msg = "IMPURE"
+pure_msg = "PURE"
+unknown_msg = ""
+format = "[◉](white) [NIX](bright-black) [$state](white)( [$name](bright-white)) [·](bright-black) "
+
+[container]
+symbol = ""
+style = "white"
+format = "[◎](white) [CTR](bright-black) [$name]($style) [·](bright-black) "
+
+[username]
+show_always = false
+style_user = "white"
+style_root = "bold red"
+format = "[$user]($style) "
+
+[hostname]
+ssh_only = true
+ssh_symbol = ""
+style = "bright-white"
+format = "[◉](red) [SSH](bright-black) [$hostname]($style) "
+
+[localip]
+ssh_only = true
+disabled = false
+style = "bright-black"
+format = "[$localipv4]($style) "
+
+[shlvl]
+disabled = false
+threshold = 2
+style = "bright-black"
+format = "[L$shlvl]($style) [·](bright-black) "
 
 [directory]
 style = "white"
+before_repo_root_style = "bright-black"
+repo_root_style = "bold bright-white"
 truncation_length = 3
-truncation_symbol = "…/"
-read_only = " ●"
+truncate_to_repo = false
+fish_style_pwd_dir_length = 1
+truncation_symbol = ""
+read_only = " ● RO"
 read_only_style = "red"
 format = "[$path]($style)[$read_only]($read_only_style) "
+repo_root_format = "[$before_root_path]($before_repo_root_style)[$repo_root]($repo_root_style)[$path]($style)[$read_only]($read_only_style) "
+
+[jobs]
+threshold = 1
+symbol_threshold = 1
+number_threshold = 1
+symbol = "○"
+style = "white"
+format = "[·](bright-black) [$symbol$number]($style) "
+
+[sudo]
+disabled = true
+symbol = "◎"
+style = "red"
+format = "[·](bright-black) [$symbol]($style) [SUDO](white) "
+
+[status]
+disabled = false
+style = "red"
+format = "[×$status]($style) "
+
+[character]
+format = "$symbol "
+success_symbol = "[●](bright-white)"
+error_symbol = "[●](red)"
+vimcmd_symbol = "[○](bright-white)"
+vimcmd_replace_one_symbol = "[◌](red)"
+vimcmd_replace_symbol = "[◌](red)"
+vimcmd_visual_symbol = "[◉](bright-white)"
+
+# ---- правая полоса телеметрии (git, дифф строк, рантайм, длительность, батарея, время) ----
 
 [git_branch]
-symbol = ""
+symbol = "○ "
 style = "bright-white"
-format = "[$branch]($style) "
+only_attached = true
+truncation_length = 20
+truncation_symbol = "…"
+format = "[$symbol](bright-black)[$branch]($style)"
+
+[git_commit]
+commit_hash_length = 7
+only_detached = true
+tag_disabled = false
+tag_symbol = " #"
+style = "white"
+format = "[◉](bright-black) [$hash$tag]($style)"
+
+[git_state]
+style = "red"
+format = " [●](red) [$state( $progress_current/$progress_total)]($style)"
 
 [git_status]
-style = "bright-black"
-format = "([$all_status$ahead_behind]($style) )"
+conflicted = " ●×${count}"
+staged = " +${count}"
+modified = " ~${count}"
+renamed = " →${count}"
+deleted = " -${count}"
+untracked = " ?${count}"
+stashed = " ○${count}"
+ahead = " ↑${count}"
+behind = " ↓${count}"
+diverged = " ↑${ahead_count}↓${behind_count}"
+format = "([$conflicted](red)[$staged](bright-white)[$modified$renamed$deleted$untracked](white)[$stashed](bright-black)[$ahead_behind](bright-white))"
+
+[git_metrics]
+disabled = false
+added_style = "white"
+deleted_style = "bright-black"
+ignore_submodules = true
+only_nonzero_diffs = true
+format = "( [\\(](bright-black)([+$added]($added_style))([-$deleted]($deleted_style))[\\)](bright-black))"
+
+[direnv]
+disabled = false
+symbol = ""
+loaded_msg = "ENV"
+unloaded_msg = ""
+allowed_msg = ""
+not_allowed_msg = "ENV?"
+denied_msg = "ENV!"
+style = "white"
+format = "([●](white) [$loaded$allowed]($style) [·](bright-black) )"
+
+[nodejs]
+version_format = "${major}.${minor}"
+format = "[NODE](bright-black) [$version](white) [·](bright-black) "
+
+[bun]
+version_format = "${major}.${minor}"
+format = "[BUN](bright-black) [$version](white) [·](bright-black) "
+
+[deno]
+version_format = "${major}.${minor}"
+format = "[DENO](bright-black) [$version](white) [·](bright-black) "
+
+[python]
+version_format = "${major}.${minor}"
+format = "[PY](bright-black) [$version](white)( [\\($virtualenv\\)](bright-white)) [·](bright-black) "
+
+[rust]
+version_format = "${major}.${minor}"
+format = "[RS](bright-black) [$version](white) [·](bright-black) "
+
+[golang]
+version_format = "${major}.${minor}"
+format = "[GO](bright-black) [$version](white) [·](bright-black) "
+
+[lua]
+version_format = "${major}.${minor}"
+format = "[LUA](bright-black) [$version](white) [·](bright-black) "
+
+[c]
+version_format = "${major}.${minor}"
+format = "[C](bright-black) [$version](white) [·](bright-black) "
+
+[docker_context]
+format = "[DOCKER](bright-black) [$context](white) [·](bright-black) "
 
 [cmd_duration]
 min_time = 2000
-style = "bright-black"
-format = "[$duration]($style) "
+style = "white"
+format = "[$duration]($style) [·](bright-black) "
 
-[character]
-success_symbol = "[›](bright-white)"
-error_symbol = "[›](red)"
-vimcmd_symbol = "[‹](bright-white)"
+[battery]
+full_symbol = ""
+charging_symbol = "↑"
+discharging_symbol = "↓"
+unknown_symbol = ""
+empty_symbol = "×"
+format = "[● BAT $percentage$symbol]($style) [·](bright-black) "
+
+[[battery.display]]
+threshold = 20
+style = "bold red"
+
+[time]
+disabled = false
+time_format = "%R"
+style = "bright-black"
+format = "[$time]($style)"
