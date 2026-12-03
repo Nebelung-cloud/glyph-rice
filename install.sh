@@ -20,6 +20,8 @@ BACKUP="$HOME/.dots-backup-$(date +%F_%H-%M-%S)"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/rice"
 DRY=0 YES=0
 SETUP=recommended LOGIN=greeter FILES=thunar BROWSER=zen EXTRAS=(wallpapers)
+# the apps the keys open: chat on Super+D, editor on Super+C, music on Super+M. "none" installs and launches nothing
+APPS=(vesktop) CHAT=vesktop EDITOR_APP=none MUSIC=none
 MIN_HYPRLAND=0.56
 
 PACMAN=(
@@ -98,30 +100,47 @@ key() {
         *) REPLY=other ;;
     esac
 }
+# a menu redraws by moving up the rows it drew, so no row may wrap: rows are cut to the terminal's width,
+# and the long text of the highlighted option shows in a hint area under the list
+menu_width() { local s; s=$(stty size </dev/tty 2>/dev/null) || s="24 80"; s=$((${s#* } - 6)); echo $((s < 20 ? 20 : s)); }
+hint_rows() { # hint_rows <width> <field> <item>…: rows the longest hint takes, so every redraw is the same height
+    local w=$1 f=$2 max=1 it c; shift 2
+    for it; do c=$(cut -d'|' -f"$f" <<<"$it" | fold -s -w "$w" | wc -l); [ "$c" -le "$max" ] || max=$c; done
+    echo "$max"
+}
+show_hint() { # show_hint <width> <rows> <text>
+    local line i=0
+    printf '\e[2K\n'
+    while IFS= read -r line; do printf '\e[2K    %s%s%s\n' "$DIM" "$line" "$OFF"; i=$((i + 1)); done < <(fold -s -w "$1" <<<"$3")
+    while [ "$i" -lt "$2" ]; do printf '\e[2K\n'; i=$((i + 1)); done
+} >/dev/tty
 interactive() { [ "$YES" = 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ] && { : </dev/tty; } 2>/dev/null; }
 
 # pick one: pick "question" default "id|label|what it does"… → PICKED
 pick() {
-    local q=$1 def=$2 at=0 i n id label what; shift 2
+    local q=$1 def=$2 at=0 i n id label what w rows; shift 2
     local items=("$@")
     n=${#items[@]}
     for i in "${!items[@]}"; do [ "${items[$i]%%|*}" = "$def" ] && at=$i; done
     if ! interactive; then PICKED=$def; return; fi
+    w=$(menu_width) rows=$(hint_rows "$w" 3 "${items[@]}")
     printf '%s%s%s\n%s↑↓ move · enter choose%s\n\n' "$BOLD" "$q" "$OFF" "$DIM" "$OFF" >/dev/tty
     while :; do
         for i in "${!items[@]}"; do
             IFS='|' read -r id label what <<<"${items[$i]}"
+            label=${label:0:w}
             if [ "$i" = "$at" ]; then printf '\e[2K  %s●%s %s%s%s\n' "$RED" "$OFF" "$BOLD" "$label" "$OFF" >/dev/tty
             else printf '\e[2K  ○ %s\n' "$label" >/dev/tty; fi
-            printf '\e[2K    %s%s%s\n' "$DIM" "$what" "$OFF" >/dev/tty
         done
+        IFS='|' read -r id label what <<<"${items[$at]}"
+        show_hint "$w" "$rows" "$what"
         key
         case "$REPLY" in
             up) at=$(((at + n - 1) % n)) ;;
             down) at=$(((at + 1) % n)) ;;
             enter) break ;;
         esac
-        printf '\e[%dA' $((n * 2)) >/dev/tty
+        printf '\e[%dA' $((n + 1 + rows)) >/dev/tty
     done
     printf '\n' >/dev/tty
     PICKED=${items[$at]%%|*}
@@ -129,19 +148,22 @@ pick() {
 
 # tick any: ticks "question" "id|label|what it does|on or off"… → TICKED (array)
 ticks() {
-    local q=$1 at=0 i n id label what on; shift
+    local q=$1 at=0 i n id label what on w rows; shift
     local items=("$@") state=()
     n=${#items[@]}
     for i in "${!items[@]}"; do IFS='|' read -r id label what on <<<"${items[$i]}"; state[i]=${on:-off}; done
     if interactive; then
+        w=$(menu_width) rows=$(hint_rows "$w" 3 "${items[@]}")
         printf '%s%s%s\n%s↑↓ move · space tick · a all or none · enter done%s\n\n' "$BOLD" "$q" "$OFF" "$DIM" "$OFF" >/dev/tty
         while :; do
             for i in "${!items[@]}"; do
                 IFS='|' read -r id label what on <<<"${items[$i]}"
                 local box='[ ]'; [ "${state[i]}" = on ] && box="[${RED}x${OFF}]"
                 local arrow=' '; [ "$i" = "$at" ] && arrow="${RED}›${OFF}"
-                printf '\e[2K%s %s %-22s %s%s%s\n' "$arrow" "$box" "$label" "$DIM" "$what" "$OFF" >/dev/tty
+                printf '\e[2K%s %s %s\n' "$arrow" "$box" "${label:0:w-4}" >/dev/tty
             done
+            IFS='|' read -r id label what on <<<"${items[$at]}"
+            show_hint "$w" "$rows" "$what"
             key
             case "$REPLY" in
                 up) at=$(((at + n - 1) % n)) ;;
@@ -153,7 +175,7 @@ ticks() {
                     for i in "${!items[@]}"; do state[i]=$to; done ;;
                 enter) break ;;
             esac
-            printf '\e[%dA' "$n" >/dev/tty
+            printf '\e[%dA' $((n + 1 + rows)) >/dev/tty
         done
         printf '\n' >/dev/tty
     fi
@@ -174,8 +196,6 @@ ask_yes() { # ask_yes "question" y|n
 # ---- what the choices mean ----
 extras_packages() { # id → packages; "aur:" goes through yay
     case "$1" in
-        telegram) echo "telegram-desktop" ;;
-        spotify) echo "spotify-launcher aur:spicetify-cli aur:spicetify-marketplace-bin" ;;
         vpn) echo "aur:clash-verge-rev-bin" ;;
         firewall) echo "ufw" ;;
         cava) echo "cava" ;;
@@ -185,12 +205,23 @@ extras_packages() { # id → packages; "aur:" goes through yay
         ghostty) echo "ghostty" ;;
     esac
 }
+app_info() { # id → "key slot|command it launches|packages|name"; "aur:" goes through yay
+    case "$1" in
+        vesktop) echo "communication|vesktop|aur:vesktop-bin|Vesktop" ;;
+        telegram) echo "communication|Telegram|telegram-desktop|Telegram" ;;
+        vscode) echo "editor|code|aur:visual-studio-code-bin|VS Code" ;;
+        vscodium) echo "editor|codium|aur:vscodium-bin|VSCodium" ;;
+        zed) echo "editor|zeditor|zed|Zed" ;;
+        spotify) echo "music|spotify-launcher|spotify-launcher aur:spicetify-cli aur:spicetify-marketplace-bin|Spotify" ;;
+    esac
+}
 file_manager_packages() {
     case "$FILES" in
         # kio-extras: thumbnails, phones, network places; the thumbnailers: video, PDF and photo previews; xdg-menu: see set_file_manager
         dolphin) echo "dolphin kio-extras ffmpegthumbs kdegraphics-thumbnailers archlinux-xdg-menu kde-cli-tools" ;;
         # thunar anyway if strata isn't there yet: Super+E needs something to open
         strata) strata_present || echo thunar ;;
+        keep) ;;
         *) echo thunar ;;
     esac
 }
@@ -243,12 +274,12 @@ choose() {
     local fm=Thunar
     [ "$FILES" != dolphin ] || fm=Dolphin
     pick "Which setup?" recommended \
-        "recommended|Recommended|The Lock greeter, $fm, Zen browser, starter wallpapers." \
+        "recommended|Recommended|The Lock greeter, $fm, Zen browser, Vesktop on Super+D, starter wallpapers." \
         "custom|Custom|Choose the login screen, apps and extras yourself." \
-        "minimal|Minimal|Only the desktop. Keeps your login screen and browser, no extras."
+        "minimal|Minimal|Only the desktop. Keeps your login screen, file manager and browser. No apps, no extras."
     SETUP=$PICKED
     case "$SETUP" in
-        minimal) LOGIN=keep BROWSER=keep EXTRAS=() ;;
+        minimal) LOGIN=keep FILES=keep BROWSER=keep EXTRAS=() APPS=() CHAT=none EDITOR_APP=none MUSIC=none ;;
         custom) customize ;;
     esac
 }
@@ -257,7 +288,8 @@ pick_files() {
     pick "File manager? (Super+E)" "$FILES" \
         "thunar|Thunar|Small and simple, installed from the repositories." \
         "dolphin|Dolphin|KDE's file manager: tabs, split view, previews. Brings some KDE libraries, works without Plasma." \
-        "strata|Strata|Must be installed separately$(strata_present && echo ', found on this machine' || echo ', not found yet: Thunar is set until it is')."
+        "strata|Strata|Must be installed separately$(strata_present && echo ', found on this machine' || echo ', not found yet: Thunar is set until it is')." \
+        "keep|Keep what I have|Installs no file manager. Super+E opens whatever is set, and System → Apps changes it later."
     FILES=$PICKED
 }
 
@@ -272,7 +304,34 @@ pick_login() {
 }
 
 tick_state() { # tick_state <id>: on if it's already chosen
-    case " ${EXTRAS[*]:-} " in *" $1 "*) echo on ;; *) echo off ;; esac
+    case " ${EXTRAS[*]:-} ${APPS[*]:-} " in *" $1 "*) echo on ;; *) echo off ;; esac
+}
+
+# which ticked app a key opens: the one ticked, or a choice when there are several, or none
+pick_slot() { # pick_slot <slot> <key> <question> <current> → PICKED
+    local a ids=() opts=()
+    for a in "${APPS[@]}"; do [ "$(app_info "$a" | cut -d'|' -f1)" = "$1" ] && ids+=("$a"); done
+    case ${#ids[@]} in
+        0) PICKED=none ;;
+        1) PICKED=${ids[0]} ;;
+        *) for a in "${ids[@]}"; do opts+=("$a|$(app_info "$a" | cut -d'|' -f4)|$2 opens it. The others stay installed and open from the launcher."); done
+            pick "$3" "$4" "${opts[@]}" ;;
+    esac
+}
+
+pick_apps() {
+    ticks "Apps? Untick all for none." \
+        "vesktop|Vesktop|Discord with Vencord, from the AUR. Opens on Super+D, in its own workspace.|$(tick_state vesktop)" \
+        "telegram|Telegram|From the repositories. Opens on Super+D, in its own workspace.|$(tick_state telegram)" \
+        "vscode|VS Code|Microsoft's build, from the AUR. Opens on Super+C.|$(tick_state vscode)" \
+        "vscodium|VSCodium|VS Code without Microsoft's telemetry, from the AUR. Opens on Super+C.|$(tick_state vscodium)" \
+        "zed|Zed|A fast editor, from the repositories. Opens on Super+C.|$(tick_state zed)" \
+        "spotify|Spotify|With Spicetify, for themes. Opens on Super+M, in its own workspace.|$(tick_state spotify)"
+    note "To change which app a key opens later: ~/.config/hypr/user.lua" >/dev/tty
+    APPS=("${TICKED[@]}")
+    pick_slot communication Super+D "Which chat app does Super+D open?" "$CHAT"; CHAT=$PICKED
+    pick_slot editor Super+C "Which editor does Super+C open?" "$EDITOR_APP"; EDITOR_APP=$PICKED
+    pick_slot music Super+M "Which music app does Super+M open?" "$MUSIC"; MUSIC=$PICKED
 }
 
 customize() {
@@ -288,10 +347,10 @@ customize() {
         "keep|Keep what I have|Installs no browser."
     BROWSER=$PICKED
 
+    pick_apps
+
     ticks "Extras?" \
         "wallpapers|Starter wallpapers|five wallpapers in ~/Pictures/Wallpapers|$(tick_state wallpapers)" \
-        "telegram|Telegram|its own workspace on Super+D|$(tick_state telegram)" \
-        "spotify|Spotify|its own workspace on Super+M, with Spicetify|$(tick_state spotify)" \
         "vpn|Clash Verge|the VPN panel on Super+P|$(tick_state vpn)" \
         "firewall|Firewall (ufw)|blocks incoming connections, and System gets a page for it|$(tick_state firewall)" \
         "cava|Cava|the audio bars widget and the wallpaper beat, both off until you turn them on|$(tick_state cava)" \
@@ -302,12 +361,18 @@ customize() {
     EXTRAS=("${TICKED[@]}")
 }
 
+other_apps() { # ticked apps no key opens
+    local a out=""
+    for a in "${APPS[@]}"; do case " $CHAT $EDITOR_APP $MUSIC " in *" $a "*) ;; *) out+="$a " ;; esac; done
+    echo "${out:-none}"
+}
+
 summary() {
     local label
     while :; do
         head1 "Summary"
         case "$LOGIN" in greeter) label="Lock greeter (greetd)" ;; dial) label="Dial greeter (greetd)" ;; sddm) label="SDDM dial theme" ;; *) label="keep what you have" ;; esac
-        printf '  %-16s %s\n' "login screen" "$label" "file manager" "$FILES" "browser" "$BROWSER" "extras" "${EXTRAS[*]:-none}" "old files go to" "$BACKUP"
+        printf '  %-16s %s\n' "login screen" "$label" "file manager" "$FILES" "browser" "$BROWSER" "Super+D chat" "$CHAT" "Super+C editor" "$EDITOR_APP" "Super+M music" "$MUSIC" "other apps" "$(other_apps)" "extras" "${EXTRAS[*]:-none}" "old files go to" "$BACKUP"
         printf '\n'
         if [ "$LOGIN" != keep ] && [ -n "$(current_dm)" ] && [ "$(current_dm)" != "$([ "$LOGIN" = sddm ] && echo sddm || echo greetd)" ]; then
             note "$(current_dm) gets disabled so the new login screen can take over; --uninstall brings it back."
@@ -348,6 +413,7 @@ packages() {
     case "$LOGIN" in greeter | dial) main+=(greetd cage) ;; sddm) main+=(sddm) ;; esac
     [ "$BROWSER" = keep ] || add $(browser_package "$BROWSER")
     for p in "${EXTRAS[@]}"; do add $(extras_packages "$p"); done
+    for p in "${APPS[@]}"; do add $(app_info "$p" | cut -d'|' -f3); done
 
     # pulseaudio modules require pulseaudio itself — pacman wouldn't let it be replaced with pipewire-pulse.
     # As a list, not grep '^pulseaudio-': pulseaudio-alsa and pulseaudio-qt live fine with pipewire
@@ -362,6 +428,8 @@ packages() {
         say "pacman needs a decision, so here it is:"
         run sudo pacman -Syu --needed "${main[@]}"
     fi
+    # optional: a Flatpak that fails to update doesn't stop the install
+    if command -v flatpak >/dev/null; then run flatpak update -y --noninteractive || note "Flatpak: not everything updated, continuing."; fi
 
     if ! command -v yay >/dev/null; then
         say "yay, for packages from the AUR"
@@ -459,13 +527,38 @@ set_file_manager() {
             fi
             run kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
             ;;
+        keep) ;;
         *) run xdg-mime default thunar.desktop inode/directory ;;
     esac
+}
+
+# the keys' apps live in a marked block at the top of ~/.config/hypr/user.lua: the installer owns only the block,
+# and your own lines below it win. --update never writes it, so it keeps your picks
+APP_BLOCK_START='-- >>> glyph install.sh: the apps your keys open. Re-running the installer rewrites this block; put your own lines below it'
+APP_BLOCK_END='-- <<< glyph install.sh'
+USER_LUA=$HOME/.config/hypr/user.lua
+strip_app_block() { [ -e "$USER_LUA" ] && awk -v a="$APP_BLOCK_START" -v b="$APP_BLOCK_END" '$0 == a {skip = 1} !skip {print} $0 == b {skip = 0}' "$USER_LUA"; return 0; }
+app_block() {
+    local slot id cmd
+    echo "$APP_BLOCK_START"
+    for slot in communication:$CHAT editor:$EDITOR_APP music:$MUSIC; do
+        id=${slot#*:} cmd=nil
+        [ "$id" = none ] || cmd="\"$(app_info "$id" | cut -d'|' -f2)\""
+        echo "require(\"variables\").apps.${slot%%:*} = $cmd"
+    done
+    echo "$APP_BLOCK_END"
+}
+write_app_block() {
+    if [ "$DRY" = 1 ]; then note "would write to $USER_LUA:"; app_block | sed 's/^/      /'; return 0; fi
+    local rest; rest=$(strip_app_block)
+    mkdir -p "${USER_LUA%/*}"
+    { app_block; [ -z "$rest" ] || printf '%s\n' "$rest"; } >"$USER_LUA.tmp" && mv "$USER_LUA.tmp" "$USER_LUA"
 }
 
 default_apps() {
     # Super+E and Super+W open your default apps; System → default apps changes them later
     set_file_manager
+    write_app_block
     if [ "$BROWSER" != keep ]; then run xdg-mime default "$(browser_desktop "$BROWSER")" x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; fi
     case " ${EXTRAS[*]:-} " in *" ghostty "*)
         local gconf="$HOME/.config/ghostty/config"
@@ -561,7 +654,7 @@ EOF
   If the new login screen ever fails: Ctrl+Alt+F2, log in, run  $0 --uninstall
 EOF
     fi
-    case " ${EXTRAS[*]:-} " in
+    case " ${APPS[*]:-} " in
         *" spotify "*) printf '\n  Spotify: launch it, log in, then: spicetify config custom_apps marketplace && spicetify backup apply\n' ;;
     esac
     case " ${EXTRAS[*]:-} " in
@@ -771,6 +864,12 @@ uninstall() {
         note "$(current_dm) stays enabled: no earlier login screen is on record."
     fi
     if [ -e /etc/pacman.d/hooks/glyph-rice.hook ]; then run sudo rm /etc/pacman.d/hooks/glyph-rice.hook; fi
+    if grep -qsxF "$APP_BLOCK_START" "$USER_LUA"; then
+        if [ "$DRY" = 1 ]; then note "would take the installer's block out of $USER_LUA"
+        else local rest; rest=$(strip_app_block)
+            if [ -z "${rest//[[:space:]]/}" ]; then rm "$USER_LUA"; else printf '%s\n' "$rest" >"$USER_LUA"; fi
+        fi
+    fi
     say "Done. Packages, your settings in $STATE and any backup that's left stay in place."
 }
 
