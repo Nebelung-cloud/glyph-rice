@@ -6,10 +6,11 @@
         "type": "file",
         "source": "~/.config/fastfetch/logo.txt",
         "color": { "1": "97", "2": "31" },
-        "padding": { "top": 1, "left": 2, "right": 6 }
+        "padding": { "top": 1, "left": 1, "right": 4 }
     },
     "display": {
         "separator": "",
+        "disableLinewrap": true,
         "color": { "keys": "37", "title": "97", "output": "97", "separator": "90" },
         "percent": { "color": { "green": "97", "yellow": "97", "red": "31" } }
     },
@@ -17,14 +18,14 @@
         "break",
         { "type": "title", "color": { "user": "1;97", "at": "37", "host": "1;97" } },
         { "type": "separator", "string": "─", "outputColor": "37" },
-        { "type": "os", "key": "OS        " },
-        { "type": "kernel", "key": "KERNEL    ", "format": "{release}" },
-        { "type": "wm", "key": "WM        ", "format": "{pretty-name}" },
-        { "type": "command", "key": "SHELL     ", "text": "echo quickshell · glyph" },
-        { "type": "terminal", "key": "TERM      ", "format": "{pretty-name}" },
-        { "type": "terminalfont", "key": "FONT      " },
-        { "type": "uptime", "key": "UPTIME    " },
-        { "type": "memory", "key": "MEMORY    " },
+        { "type": "os", "key": "OS      " },
+        { "type": "kernel", "key": "KERNEL  ", "format": "{release}" },
+        { "type": "wm", "key": "WM      ", "format": "{pretty-name}" },
+        { "type": "command", "key": "SHELL   ", "text": "echo quickshell · glyph" },
+        { "type": "terminal", "key": "TERM    ", "format": "{pretty-name}" },
+        { "type": "terminalfont", "key": "FONT    " },
+        { "type": "uptime", "key": "UPTIME  " },
+        { "type": "memory", "key": "MEMORY  " },
         "break",
         { "type": "colors", "symbol": "circle" },
         "break"
