@@ -135,9 +135,17 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.scrim
+        color: Theme.isGlass("panels") ? Theme.fade(Theme.bg, 0.42) : Theme.scrim
         opacity: root.t
         MouseArea { anchors.fill: parent; onClicked: root.close() }
+    }
+
+    GlassWall {
+        id: panelGlass
+        active: Theme.isGlass("panels") && root.visible
+        screenName: root.screen?.name ?? ""
+        screenW: stage.width
+        screenH: stage.height
     }
 
     Stage {
@@ -151,8 +159,9 @@ PanelWindow {
             height: Math.min(stage.height - 280, 760)
             opacity: root.t
             radius: Theme.corner(44)
-            color: Theme.s1
-            border { width: 1; color: Theme.s2 }
+            color: panelGlass.ready ? "transparent" : Theme.surf("panels")
+            border { width: panelGlass.ready ? 0 : 1; color: Theme.rim("panels") }
+            Glass { wall: panelGlass; part: "panels"; rad: panel.radius; rx: panel.x; ry: panel.y; sw: stage.width; sh: stage.height }
             MouseArea { anchors.fill: parent }
 
             // поиск: пилюля, красная каретка, чипы фильтров — как у лаунчера
@@ -163,7 +172,7 @@ PanelWindow {
                 width: parent.width - 68
                 height: 66
                 radius: Theme.corner(33)
-                color: Theme.s2
+                color: Theme.tile("panels")
 
                 Icon { id: lens; x: 24; anchors.verticalCenter: parent.verticalCenter; text: "\u{F0349}"; color: Theme.grey; font.pixelSize: 22 }
                 TextInput {
@@ -245,7 +254,7 @@ PanelWindow {
                 id: card
                 anchors { left: rows.right; leftMargin: 24; right: parent.right; rightMargin: 34; top: head.top; bottom: parent.bottom; bottomMargin: 34 }
                 radius: Theme.corner(40)
-                color: Theme.s2
+                color: Theme.tile("panels")
 
                 Lb { id: kindLb; x: 30; y: 30; text: root.cur ? `${root.cur.type} · ${root.sel + 1} of ${root.view.length}` : "" }
                 Row {
@@ -294,7 +303,7 @@ PanelWindow {
             width: 48
             height: 48
             radius: 24
-            color: row.type === "color" ? root.rgb(row.modelData.text) : row.on ? Theme.ink : Theme.s2
+            color: row.type === "color" ? root.rgb(row.modelData.text) : row.on ? Theme.ink : Theme.tile("panels")
             border { width: row.type === "color" ? 1 : 0; color: Theme.s3 }
             Icon {
                 anchors.centerIn: parent

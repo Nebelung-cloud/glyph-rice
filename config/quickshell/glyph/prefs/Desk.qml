@@ -11,6 +11,9 @@ Item {
     property var p: Theme.pal
     readonly property var c: p.c
     readonly property color ink: p.light ? c[1] : c[0] // текст на белом
+    function surf(part) { return Theme.isGlass(part) ? Theme.fade(Qt.color(c[1]), Theme.glassFillAlpha()) : c[1]; }
+    function tile(part) { return Theme.isGlass(part) ? Theme.fade(Qt.color(c[2]), Theme.glassTileAlpha()) : c[2]; }
+    function rim(part, fallback) { return Theme.isGlass(part) ? Theme.fade(Qt.color(c[6]), p.light ? 0.18 : 0.16) : (fallback ?? c[2]); }
     // выноски: y — строка, x — где на макете она упирается в предмет. Цвета — отдельно, по номеру: в roles они пересоздавали бы
     // выноски на каждую палитру, и образцы прыгали бы, а не перетекали
     readonly property var roles: [
@@ -49,8 +52,8 @@ Item {
             width: 44
             height: 364
             radius: Theme.corner(22)
-            color: root.c[1]
-            border { width: 1; color: root.c[2] }
+            color: root.surf("bar")
+            border { width: 1; color: root.rim("bar") }
             Fill { x: 16; y: 16; width: 12; height: 12; radius: 6; color: root.c[6] }
             Column {
                 x: 18
@@ -76,8 +79,8 @@ Item {
             width: 196
             height: 228
             radius: Theme.corner(18)
-            color: root.c[1]
-            border { width: 1; color: root.c[3] }
+            color: root.surf("quick")
+            border { width: 1; color: root.rim("quick", root.c[3]) }
             Cap { x: 16; y: 16; text: "quick"; color: root.c[5] }
             Fill {
                 x: 16
@@ -85,7 +88,7 @@ Item {
                 width: 164
                 height: 30
                 radius: Theme.corner(15)
-                color: root.c[2]
+                color: root.tile("quick")
                 Fill {
                     x: 4
                     y: 4
@@ -103,7 +106,7 @@ Item {
                 width: 164
                 height: 30
                 radius: Theme.corner(15)
-                color: root.c[2]
+                color: root.tile("quick")
                 Fill { x: 4; y: 4; width: 22; height: 22; radius: 11; color: root.c[4] }
                 Cap { x: 36; anchors.verticalCenter: parent.verticalCenter; text: "bluetooth"; color: root.c[5] }
             }
@@ -124,7 +127,7 @@ Item {
                     width: 78
                     height: 46
                     radius: Theme.corner(12)
-                    color: root.c[2]
+                    color: root.tile("quick")
                     Cap { anchors.centerIn: parent; text: "game"; color: root.c[5] }
                 }
             }
@@ -137,7 +140,7 @@ Item {
             width: 332
             height: 228
             radius: Theme.corner(18)
-            color: root.c[1]
+            color: root.surf("term")
             border { width: 2; color: root.c[6] }
             Column {
                 x: 16
@@ -188,8 +191,8 @@ Item {
             width: 540
             height: 120
             radius: Theme.corner(28)
-            color: root.c[1]
-            border { width: 1; color: root.c[2] }
+            color: root.surf("widgets")
+            border { width: 1; color: root.rim("widgets") }
             Art { x: 16; y: 16; width: 88; height: 88; step: 4 }
             Text {
                 x: 124

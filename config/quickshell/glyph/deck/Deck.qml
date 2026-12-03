@@ -16,6 +16,9 @@ Scope {
     function toggle() { on = on ? null : Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]; }
 
     readonly property var ids: Theme.state.deck.filter(id => Theme.decks.includes(id))
+    readonly property var widths: ({ clock: 216, weather: 188, perf: 300, net: 176, media: 240 })
+    // ширина самой панели (секции + разделители по 36 + поля 52): hot не шире win, чтобы Deck не залипал открытым
+    readonly property real panelW: ids.reduce((a, id) => a + (widths[id] ?? 200), 0) + Math.max(0, ids.length - 1) * 36 + 52
     readonly property int h: 232 // высота секций в пикселях макета
 
     // открыта — подробный опрос (detailed ставит Home по deckOpen) и процессы с частотой
@@ -38,45 +41,64 @@ Scope {
     Variants {
         model: Quickshell.screens
 
-        PanelWindow {
-            id: win
-
+        Scope {
+            id: s
             required property var modelData
-            readonly property bool open: root.on === modelData
-            property real t: open ? 1 : 0
-            Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
 
-            screen: modelData
-            // в фулскрине Top не рисуется, Qt не коммитит кадры и смену слоя Hyprland не видит — полосы там нет,
-            // Super+Space создаёт окно заново, уже в Overlay. ponytail: hasFullscreen — и maximized (Super+Alt+F), край там тоже молчит
-            visible: Theme.state.deckHover && root.ids.length > 0 && !Hyprland.monitorFor(modelData)?.activeWorkspace?.hasFullscreen || t > 0
-            anchors.bottom: true
-            implicitWidth: Math.ceil(panel.width * Theme.s)
-            implicitHeight: Math.ceil((panel.height + 14) * Theme.s)
-            exclusionMode: ExclusionMode.Ignore
-            color: "transparent"
-            // закрыта — Top: Glyph-полоса прогресса поверх; открыта — Overlay, видна и над полноэкранным окном
-            WlrLayershell.layer: t > 0 ? WlrLayer.Overlay : WlrLayer.Top
-            WlrLayershell.namespace: "glyph-deck"
-            // закрыта — мышь ловит только полоса у края (углы экрана свободны), открыта — всё окно вместе со щелью под панелью
-            mask: Region { y: win.open ? 0 : win.height - 2; width: win.width; height: win.open ? win.height : 2 }
+            // отдельная 2px полоса наведения без blur: пока deck закрыт, большое окно glyph-deck не замаплено в Hyprland
+            PanelWindow {
+                id: hot
+                screen: s.modelData
+                visible: Theme.state.deckHover && root.ids.length > 0 && root.on !== s.modelData
+                    && !(Hyprland.monitorFor(s.modelData)?.activeWorkspace?.hasFullscreen ?? false)
+                anchors.bottom: true
+                implicitWidth: Math.ceil(root.panelW * Theme.s)
+                implicitHeight: 2
+                exclusionMode: ExclusionMode.Ignore
+                color: "transparent"
+                WlrLayershell.layer: WlrLayer.Top
+                WlrLayershell.namespace: "glyph-deck-hot"
 
-            Timer { id: dwell; interval: 150; onTriggered: root.on = win.modelData }
-            Timer { id: leave; interval: 300; onTriggered: if (win.open) root.on = null }
+                HoverHandler { id: hotHov; onHoveredChanged: hovered ? dwell.restart() : dwell.stop() }
+                Timer { id: dwell; interval: 150; onTriggered: if (hotHov.hovered) root.on = s.modelData }
+            }
 
-            Stage {
-                // полоса и панель — одно окно: курсор не перескакивает между поверхностями, hovered не мигает
-                HoverHandler {
-                    onHoveredChanged: {
-                        if (hovered) {
-                            leave.stop();
-                            if (!win.open && Theme.state.deckHover) dwell.restart();
-                        } else {
-                            dwell.stop();
-                            if (win.open) leave.restart();
+            PanelWindow {
+                id: win
+
+                readonly property bool open: root.on === s.modelData
+                property real t: open ? 1 : 0
+                Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+
+                screen: s.modelData
+                visible: t > 0
+                anchors.bottom: true
+                implicitWidth: Math.ceil(panel.width * Theme.s)
+                implicitHeight: Math.ceil((panel.height + 14) * Theme.s)
+                exclusionMode: ExclusionMode.Ignore
+                color: "transparent"
+                WlrLayershell.layer: WlrLayer.Overlay
+                WlrLayershell.namespace: "glyph-deck"
+
+                readonly property real screenW: (s.modelData?.width ?? 1920) / Theme.s
+                readonly property real screenH: (s.modelData?.height ?? 1080) / Theme.s
+                GlassWall {
+                    id: deckGlass
+                    active: Theme.isGlass("deck") && win.visible
+                    screenName: s.modelData?.name ?? ""
+                    screenW: win.screenW
+                    screenH: win.screenH
+                }
+
+                Timer { id: leave; interval: 300; onTriggered: if (win.open) root.on = null }
+
+                Stage {
+                    HoverHandler {
+                        onHoveredChanged: {
+                            if (hovered) leave.stop();
+                            else if (win.open) leave.restart();
                         }
                     }
-                }
 
                 Rectangle {
                     id: panel
@@ -86,8 +108,17 @@ Scope {
                     height: root.h + 52
                     opacity: win.t // не visible: у скрытого Row ширина 0, а по ней меряется окно
                     radius: Theme.corner(40)
-                    color: Theme.s1
-                    border { width: 1; color: Theme.s2 }
+                    color: deckGlass.ready ? "transparent" : Theme.surf("deck")
+                    border { width: deckGlass.ready ? 0 : 1; color: Theme.rim("deck") }
+                    Glass {
+                        wall: deckGlass
+                        part: "deck"
+                        rad: panel.radius
+                        rx: (win.screenW - panel.width) / 2
+                        ry: win.screenH - (panel.height + 14) + panel.y
+                        sw: win.screenW
+                        sh: win.screenH
+                    }
 
                     Row {
                         id: row
@@ -237,7 +268,7 @@ Scope {
                                         width: cores.d
                                         height: cores.d
                                         radius: cores.d / 2
-                                        color: up === lvl ? Theme.fg : up < lvl ? Theme.grey : Theme.s2
+                                        color: up === lvl ? Theme.fg : up < lvl ? Theme.grey : Theme.isGlass("deck") ? Theme.fade(Theme.fg, 0.14) : Theme.s2
                                     }
                                 }
                             }
@@ -276,7 +307,7 @@ Scope {
                                 width: hist.d
                                 height: hist.d
                                 radius: hist.d / 2
-                                color: lit ? (tx ? Theme.grey : Theme.fg) : Theme.s2
+                                color: lit ? (tx ? Theme.grey : Theme.fg) : Theme.isGlass("deck") ? Theme.fade(Theme.fg, 0.14) : Theme.s2
                             }
                         }
                     }
@@ -329,6 +360,7 @@ Scope {
                     Item { width: 1; height: 8 }
                     Controls { anchors.horizontalCenter: parent.horizontalCenter; size: 20; play: 48 }
                 }
+            }
             }
         }
     }

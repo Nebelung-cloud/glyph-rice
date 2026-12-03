@@ -13,7 +13,7 @@ Rectangle {
 
     height: list.height + 32
     radius: Theme.corner(30)
-    color: Theme.s2
+    color: Theme.tile("quick")
 
     Column {
         id: list
@@ -63,7 +63,7 @@ Rectangle {
             width: parent.width - x
             height: parent.height
             radius: height / 2
-            color: Theme.s1
+            color: Theme.surf("quick")
             readonly property real cell: (width - 8) / ch.opts.length
             Rectangle {
                 x: 4 + track.cell * ch.cur

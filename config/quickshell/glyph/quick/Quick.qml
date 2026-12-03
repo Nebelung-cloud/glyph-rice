@@ -57,8 +57,16 @@ PanelWindow {
     Rectangle {
         anchors.fill: parent
         color: "#000000"
-        opacity: 0.35 * root.t
+        opacity: (Theme.isGlass("quick") ? 0.25 : 0.35) * root.t
         MouseArea { anchors.fill: parent; onClicked: root.close() }
+    }
+
+    GlassWall {
+        id: quickGlass
+        active: Theme.isGlass("quick") && root.visible
+        screenName: root.screen?.name ?? ""
+        screenW: stage.width
+        screenH: stage.height
     }
 
     Stage {
@@ -79,8 +87,17 @@ PanelWindow {
                 height: col.height + 44
                 opacity: root.t
                 radius: Theme.corner(36)
-                color: Theme.s1
-                border { width: 1; color: Theme.s2 }
+                color: quickGlass.ready ? "transparent" : Theme.surf("quick")
+                border { width: quickGlass.ready ? 0 : 1; color: Theme.rim("quick") }
+                Glass {
+                    wall: quickGlass
+                    part: "quick"
+                    rad: panel.radius
+                    rx: stage.width - panel.width - panel.anchors.rightMargin
+                    ry: stage.height - panel.height - 14
+                    sw: stage.width
+                    sh: stage.height
+                }
                 focus: true
                 Keys.onEscapePressed: root.close()
                 MouseArea { anchors.fill: parent } // клик по панели не закрывает
@@ -179,7 +196,7 @@ PanelWindow {
                             width: parent.width
                             height: 54
                             radius: Theme.corner(27)
-                            color: Theme.s2
+                            color: Theme.tile("quick")
                             readonly property real cell: (width - 12) / Math.max(1, Sys.ancModes.length)
                             readonly property int at: Sys.ancModes.findIndex(m => m[0] === Sys.ear?.mode)
                             Rectangle {
@@ -239,7 +256,7 @@ PanelWindow {
                             width: parent.width - game.width - 12
                             height: 54
                             radius: Theme.corner(27)
-                            color: Theme.s2
+                            color: Theme.tile("quick")
                             readonly property real cell: (width - 12) / Rules.modeCount
                             Rectangle {
                                 x: 6 + modes.cell * Rules.mode
@@ -289,7 +306,7 @@ PanelWindow {
                             width: 54
                             height: 54
                             radius: 27
-                            color: Rules.store.game ? Theme.fg : Theme.s2
+                            color: Rules.store.game ? Theme.fg : Theme.tile("quick")
                             Behavior on color { ColorAnimation { duration: Theme.t } }
                             Icon { anchors.centerIn: parent; text: "\u{F0297}"; font.pixelSize: 22; color: Rules.store.game ? Theme.ink : Theme.fg }
                             TapHandler { onTapped: { root.pin(); Rules.store.game = !Rules.store.game; } }
@@ -303,7 +320,7 @@ PanelWindow {
                         width: parent.width
                         height: 86
                         radius: Theme.corner(30)
-                        color: Theme.s2
+                        color: Theme.tile("quick")
                         Art { id: mart; x: 12; anchors.verticalCenter: parent.verticalCenter; width: 62; height: 62; step: 4; url: Media.player?.trackArtUrl ?? "" }
                         Column {
                             anchors { left: mart.right; leftMargin: 16; right: mctl.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
@@ -347,7 +364,7 @@ PanelWindow {
                             width: notes.width
                             height: body.height + 32
                             radius: Theme.corner(26)
-                            color: Theme.s2
+                            color: Theme.tile("quick")
                             border { width: n.urgency === NotificationUrgency.Critical ? 1 : 0; color: Theme.red }
 
                             Rectangle {
@@ -421,7 +438,7 @@ PanelWindow {
         width: 44
         height: 44
         radius: 22
-        color: Theme.s2
+        color: Theme.tile("quick")
         Icon { anchors.centerIn: parent; text: parent.icon }
         TapHandler { onTapped: { root.pin(); parent.clicked(); } }
     }
@@ -438,7 +455,7 @@ PanelWindow {
         width: (col.width - 12) / 2
         height: 76
         radius: Theme.corner(38)
-        color: on ? Theme.fg : Theme.s2
+        color: on ? Theme.fg : Theme.tile("quick")
         Behavior on color { ColorAnimation { duration: Theme.t } }
         Rectangle {
             id: pi
@@ -492,7 +509,7 @@ PanelWindow {
             width: 68
             height: 68
             radius: 34
-            color: tile.on ? Theme.fg : Theme.s2
+            color: tile.on ? Theme.fg : Theme.tile("quick")
             Behavior on color { ColorAnimation { duration: Theme.t } }
             Icon { anchors.centerIn: parent; text: tile.icon; font.pixelSize: 24; color: tile.on ? Theme.ink : Theme.fg }
             TapHandler { onTapped: { root.pin(); tile.clicked(); } }
@@ -510,7 +527,7 @@ PanelWindow {
         width: col.width
         height: 54
         radius: Theme.corner(27)
-        color: Theme.s2
+        color: Theme.tile("quick")
         // пустая часть — точки шагом 11. Не svg-плиткой: она растрируется в 11px и мылится масштабом холста
         Row {
             x: 10

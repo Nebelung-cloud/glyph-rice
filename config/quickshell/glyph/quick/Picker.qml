@@ -86,7 +86,7 @@ Rectangle {
     property real max: Infinity
     height: Math.max(0, Math.min(list.height + 32, max))
     radius: Theme.corner(30)
-    color: Theme.s2
+    color: Theme.tile("quick")
 
     Flickable {
         id: fl
@@ -193,7 +193,7 @@ Rectangle {
                 width: list.width
                 height: 56
                 radius: Theme.corner(28)
-                color: Theme.s1
+                color: Theme.surf("quick")
                 border { width: 1; color: Theme.s3 }
                 onVisibleChanged: if (visible) pw.forceActiveFocus()
                 TextInput {

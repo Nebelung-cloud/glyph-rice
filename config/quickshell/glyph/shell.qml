@@ -115,9 +115,17 @@ ShellRoot {
             Theme.state.paintAt = 0;
         }
     }
+    property bool termGlass: Theme.isGlass("term")
     Connections {
         target: Theme.state
         function onRoundingChanged() { Theme.apply(); }
+        function onGlassChanged() {
+            const on = Theme.isGlass("term");
+            if (on === shell.termGlass) return;
+            shell.termGlass = on;
+            Theme.apply();
+        }
+        function onGlassAlphaChanged() { if (Theme.isGlass("term")) Theme.apply(); }
     }
     // режим ultra включает/снимает blur и тени поверх настроек — окна перекрасить (герцы и движение ставит сам Rules.setMode).
     // Игровой — то же и ещё анимации

@@ -22,6 +22,9 @@ PanelWindow {
     // дом виден, когда пуст воркспейс своего экрана, а не того, где фокус: работаешь на втором — дом первого живой
     function idle(s) { return (Hyprland.monitorFor(s)?.activeWorkspace?.toplevels.values.length ?? 0) === 0; }
     readonly property bool home: visible && idle(screen)
+    // под тайловым/полноэкранным окном Stage прячем (чтобы SysStats.cpu от RunCat не перерисовывал 2880×1800 зря),
+    // а под плавающими диалогами (pavucontrol, Rice, PiP) дом остаётся видимым позади
+    readonly property bool covered: Hyprland.monitorFor(screen)?.activeWorkspace?.toplevels.values.some(t => !(t.lastIpcObject?.floating ?? false)) ?? false
     // значения — общие для всех домов (по экранам, где дом есть и виден): иначе Binding'и соседних домов перетирали бы друг
     // друга. Не в делегате: уничтоженный Binding значение не возвращает — убрал виджет, а cava работала бы вечно.
     // ponytail: cava — если стоит в списке, даже не влезшей в 3 × 3
@@ -51,8 +54,17 @@ PanelWindow {
     }
     readonly property string hello: { const h = clock.date.getHours(); return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }
 
+    GlassWall {
+        id: glassWall
+        active: Theme.isGlass("widgets") && root.visible
+        screenName: root.screen?.name ?? ""
+        screenW: stage.width
+        screenH: stage.height
+    }
+
     Stage {
         id: stage
+        visible: !root.covered
         // раскладка под бар слева; бар сверху или снят с экрана — на его полширины влево, по центру
         x: Theme.state.barAt === "top" || !Theme.scr(root.screen?.name, "bar") ? -39 * Theme.s : 0
 
@@ -261,7 +273,7 @@ PanelWindow {
             id: catW
             W {
                 id: cw
-                Gif { anchors.fill: parent; playing: root.home; bg: cw.color }
+                Gif { anchors.fill: parent; playing: root.home; bg: Theme.isGlass("widgets") ? Theme.fade(Theme.s1, 0) : cw.color }
             }
         }
 
@@ -333,7 +345,7 @@ PanelWindow {
                                 width: spark.d
                                 height: spark.d
                                 radius: spark.d / 2
-                                color: up === h ? Theme.fg : up < h ? Theme.grey : Theme.s2
+                                color: up === h ? Theme.fg : up < h ? Theme.grey : Theme.isGlass("widgets") ? Theme.fade(Theme.fg, 0.14) : Theme.s2
                             }
                         }
                     }
@@ -343,13 +355,23 @@ PanelWindow {
     }
 
     component W: Rectangle {
+        id: wbox
         property int span: 1
         property bool round
         width: span * 220 + (span - 1) * 20
         height: 220
         radius: round ? 110 : Theme.corner(40)
-        color: Theme.s1
-        border { width: 1; color: Theme.s2 }
+        color: glassWall.ready ? "transparent" : Theme.surf("widgets")
+        border { width: glassWall.ready ? 0 : 1; color: Theme.rim("widgets") }
+        Glass {
+            wall: glassWall
+            part: "widgets"
+            rad: wbox.radius
+            rx: (wbox.parent?.x ?? 0) + stage.x / Theme.s
+            ry: wbox.parent?.y ?? 0
+            sw: stage.width
+            sh: stage.height
+        }
     }
     // круглый виджет: кольцо из точек горит долей f, в центре число и подпись
     component RingW: Rectangle {
@@ -361,8 +383,17 @@ PanelWindow {
         width: 220
         height: 220
         radius: 110
-        color: Theme.s1
-        border { width: 1; color: Theme.s2 }
+        color: glassWall.ready ? "transparent" : Theme.surf("widgets")
+        border { width: glassWall.ready ? 0 : 1; color: Theme.rim("widgets") }
+        Glass {
+            wall: glassWall
+            part: "widgets"
+            rad: rw.radius
+            rx: (rw.parent?.x ?? 0) + stage.x / Theme.s
+            ry: rw.parent?.y ?? 0
+            sw: stage.width
+            sh: stage.height
+        }
         Ring { anchors { fill: parent; margins: 12 } f: rw.f; on: rw.on }
         Column {
             anchors.centerIn: parent

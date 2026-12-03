@@ -336,9 +336,17 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.scrim
+        color: Theme.isGlass("panels") ? Theme.fade(Theme.bg, 0.42) : Theme.scrim
         opacity: root.t
         MouseArea { anchors.fill: parent; onClicked: root.close() }
+    }
+
+    GlassWall {
+        id: panelGlass
+        active: Theme.isGlass("panels") && root.visible
+        screenName: root.screen?.name ?? ""
+        screenW: stage.width
+        screenH: stage.height
     }
 
     component Chip: Rectangle {
@@ -368,9 +376,10 @@ PanelWindow {
             height: Math.min(stage.height - 280, 684)
             opacity: root.t
             radius: Theme.corner(44)
-            color: Theme.s1
-            border { width: 1; color: Theme.s2 }
+            color: panelGlass.ready ? "transparent" : Theme.surf("panels")
+            border { width: panelGlass.ready ? 0 : 1; color: Theme.rim("panels") }
             clip: true
+            Glass { wall: panelGlass; part: "panels"; rad: card.radius; rx: card.x; ry: card.y; sw: stage.width; sh: stage.height }
 
             MouseArea { anchors.fill: parent }
 
@@ -382,7 +391,7 @@ PanelWindow {
                 width: parent.width - 60
                 height: 62
                 radius: 31
-                color: Theme.s2
+                color: Theme.tile("panels")
 
                 Icon { id: lens; x: 22; anchors.verticalCenter: parent.verticalCenter; text: "\u{F0349}"; color: Theme.grey; font.pixelSize: 20 }
 
@@ -571,7 +580,8 @@ PanelWindow {
                 height: parent.height - 110 - 18
                 x: parent.width - 18 - width + (width + 30) * (1 - root.dt)
                 radius: Theme.corner(40)
-                color: Theme.s2
+                color: Theme.isGlass("panels") ? Theme.fade(Theme.s2, 0.86) : Theme.s2
+                border { width: Theme.isGlass("panels") ? 1 : 0; color: Theme.rim("panels") }
                 z: 3
 
                 Lb { id: hlab; x: 28; y: 24; text: "notes" }
@@ -721,8 +731,8 @@ PanelWindow {
                 Rectangle {
                     anchors.fill: parent
                     radius: Theme.corner(24)
-                    color: Theme.s2
-                    border { width: 1; color: Theme.s3 }
+                    color: Theme.isGlass("panels") ? Theme.fade(Theme.s2, 0.90) : Theme.s2
+                    border { width: 1; color: Theme.isGlass("panels") ? Theme.rim("panels") : Theme.s3 }
                     MouseArea { anchors.fill: parent }
                 }
 

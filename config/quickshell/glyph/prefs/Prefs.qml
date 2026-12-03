@@ -704,11 +704,11 @@ PanelWindow {
             }
         }
 
-        // ---- LOOK: дом в миниатюре следует за тумблерами; имя — в пилюлю ----
+        // ---- LOOK: дом в миниатюре следует за тумблерами; имя — в пилюлю; ниже — Lucent (прозрачность по элементам) ----
         Page {
             id: look
             k: 3
-            searchAliases: "оформление внешний вид"
+            searchAliases: "оформление внешний вид lucent glass transparency прозрачность стекло"
             searchItems: [
                 ["Light theme", light, "dark светлая темная тема"],
                 ["Dot grid", gridToggle, "dots точки сетка"],
@@ -717,38 +717,138 @@ PanelWindow {
                 ["Blink", blink, "clock colon мигание часы"],
                 ["Edges", glyphEdges, "volume progress полосы громкость прогресс"],
                 ["Wallpaper", wallpaper, "background обои фон"],
-                ["Name", name, "greeting приветствие имя"]
+                ["Name", name, "greeting приветствие имя"],
+                ["Lucent transparency", lucentBar, "glass frosted nothing os 5 прозрачность стекло"],
+                ["Transparent bar", lucentBar, "lucent glass прозрачный бар панель"],
+                ["Transparent deck", lucentDeck, "lucent glass dock прозрачный док дек"],
+                ["Transparent widgets", lucentWidgets, "lucent glass home bento прозрачные виджеты"],
+                ["Transparent terminal", lucentTerm, "lucent glass kitty терминал прозрачный"],
+                ["Transparent quick settings", lucentQuick, "lucent glass быстрые настройки"],
+                ["Transparent panels", lucentPanels, "lucent glass launcher calendar clipboard notes vpn прозрачные панели"],
+                ["Transparent island", lucentIsland, "lucent glass notifications osd buds прозрачный остров уведомления"],
+                ["Glass strength", glassDial, "lucent transparency opacity сила прозрачности стекло"]
             ]
-            caption: "look · the home screen, live"
+            readonly property int glassCount: Theme.glassParts.filter(k => Theme.isGlass(k)).length
+            // живой уровень прозрачности для миниатюры (пока крутят кольцо — без записи в glyph.json на каждый шаг)
+            readonly property real previewAlpha: Theme.glassFillAlpha(glassDial.v)
+            caption: `look · the home screen, live${glassCount ? ` · lucent ${glassCount}/${Theme.glassParts.length} · ${Math.round(glassDial.v)} %` : ""}`
             property bool dim: false // двоеточие погасло
             Timer { running: look.visible && root.visible && Theme.state.blink; interval: 500; repeat: true; onTriggered: look.dim = !look.dim }
 
             Row {
                 spacing: 40
 
-                Mini {
-                    Orb { visible: Theme.state.orb; x: 400; y: 110; scale: 330 / 1100; transformOrigin: Item.TopLeft }
-                    Row {
-                        x: 60
-                        y: 52
-                        Num { id: hrs; text: Theme.hh(clock.date); font.pixelSize: 120 }
-                        Num { text: ":"; font.pixelSize: 120; opacity: Theme.state.blink && look.dim ? 0.2 : 1 }
-                        Num { text: Qt.formatTime(clock.date, "mm"); font.pixelSize: 120 }
-                        Lb { visible: !Theme.state.clock24; anchors.baseline: hrs.baseline; leftPadding: 12; text: clock.date.getHours() < 12 ? "am" : "pm" }
+                Column {
+                    spacing: 16
+
+                    Mini {
+                        barColor: Theme.isGlass("bar") ? Theme.fade(Theme.s1, look.previewAlpha) : Theme.s1
+                        Orb { visible: Theme.state.orb; x: 400; y: 110; scale: 330 / 1100; transformOrigin: Item.TopLeft }
+                        Row {
+                            x: 60
+                            y: 52
+                            Num { id: hrs; text: Theme.hh(clock.date); font.pixelSize: 120 }
+                            Num { text: ":"; font.pixelSize: 120; opacity: Theme.state.blink && look.dim ? 0.2 : 1 }
+                            Num { text: Qt.formatTime(clock.date, "mm"); font.pixelSize: 120 }
+                            Lb { visible: !Theme.state.clock24; anchors.baseline: hrs.baseline; leftPadding: 12; text: clock.date.getHours() < 12 ? "am" : "pm" }
+                        }
+                        Lb { x: 64; y: 172; text: Qt.locale("en_US").toString(clock.date, "dddd · d MMMM"); px: 11 }
+                        Text {
+                            x: 62
+                            y: 232
+                            textFormat: Text.StyledText
+                            text: `${root.hello},<br><font color="${Theme.grey}">${root.who}.</font>`
+                            font { family: Theme.ui; pixelSize: 30; weight: Font.Light }
+                            lineHeight: 1.1
+                            color: Theme.fg
+                        }
+                        // мини-виджеты дома справа — показывают прозрачность widgets поверх шара и сетки
+                        Rectangle {
+                            x: 492
+                            y: 124
+                            width: 108
+                            height: 108
+                            radius: 54
+                            color: Theme.isGlass("widgets") ? Theme.fade(Theme.s1, look.previewAlpha) : Theme.s1
+                            border { width: 1; color: Theme.rim("widgets") }
+                            Behavior on color { ColorAnimation { duration: Theme.t } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.t } }
+                            Ring { anchors { fill: parent; margins: 8 } n: 28; dot: 3; f: 0.68 }
+                            Num { anchors.centerIn: parent; text: "22°"; font.pixelSize: 28 }
+                        }
+                        Rectangle {
+                            x: 612
+                            y: 124
+                            width: 108
+                            height: 108
+                            radius: Theme.corner(22)
+                            color: Theme.isGlass("widgets") ? Theme.fade(Theme.s1, look.previewAlpha) : Theme.s1
+                            border { width: 1; color: Theme.rim("widgets") }
+                            Behavior on color { ColorAnimation { duration: Theme.t } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.t } }
+                            Column {
+                                x: 14
+                                y: 14
+                                spacing: 4
+                                Lb { text: Qt.locale("en_US").standaloneMonthName(clock.date.getMonth(), Locale.ShortFormat); px: 9 }
+                                Num { text: clock.date.getDate(); font.pixelSize: 48 }
+                            }
+                        }
+                        Rectangle {
+                            x: 492
+                            y: 244
+                            width: 228
+                            height: 108
+                            radius: Theme.corner(22)
+                            color: Theme.isGlass("widgets") ? Theme.fade(Theme.s1, look.previewAlpha) : Theme.s1
+                            border { width: 1; color: Theme.rim("widgets") }
+                            Behavior on color { ColorAnimation { duration: Theme.t } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.t } }
+                            Column {
+                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 18 }
+                                spacing: 12
+                                Lb { text: "widgets · lucent"; px: 9 }
+                                Seg { width: parent.width; height: 4; n: 18; f: 0.55 }
+                            }
+                        }
+                        // Glyph-полосы: справа громкость, снизу прогресс
+                        Seg { visible: Theme.state.edges; x: parent.width - 12; y: 140; width: 4; height: 200; n: 12; f: 0.6; vertical: true }
+                        Seg { visible: Theme.state.edges; x: 230; y: parent.height - 10; width: 300; height: 4; n: 24; f: 0.4 }
                     }
-                    Lb { x: 64; y: 172; text: Qt.locale("en_US").toString(clock.date, "dddd · d MMMM"); px: 11 }
-                    Text {
-                        x: 62
-                        y: 232
-                        textFormat: Text.StyledText
-                        text: `${root.hello},<br><font color="${Theme.grey}">${root.who}.</font>`
-                        font { family: Theme.ui; pixelSize: 30; weight: Font.Light }
-                        lineHeight: 1.1
-                        color: Theme.fg
+
+                    // имя в приветствии; пусто — $USER
+                    Rectangle {
+                        width: 760
+                        height: 72
+                        radius: Theme.corner(36)
+                        color: Theme.s2
+                        border { width: name.activeFocus ? 1 : 0; color: Theme.fg }
+                        Lb { id: nameL; x: 30; anchors.verticalCenter: parent.verticalCenter; text: "name"; color: name.activeFocus ? Theme.fg : Theme.grey }
+                        TextInput {
+                            id: name
+                            anchors { left: nameL.right; leftMargin: 24; right: parent.right; rightMargin: 30; verticalCenter: parent.verticalCenter }
+                            text: Theme.state.name
+                            maximumLength: 24
+                            activeFocusOnTab: true
+                            font { family: Theme.ui; pixelSize: 24 }
+                            color: Theme.fg
+                            selectionColor: Theme.s3
+                            clip: true
+                            onTextEdited: Theme.state.name = text
+                            cursorDelegate: Rectangle {
+                                width: 2
+                                color: name.activeFocus ? Theme.accent : "transparent"
+                                Timer { running: name.activeFocus; interval: 500; repeat: true; onTriggered: parent.opacity = 1 - parent.opacity }
+                            }
+                            Text { visible: !name.text; text: Quickshell.env("USER"); font: name.font; color: Theme.mute }
+                            Keys.onPressed: e => {
+                                if (e.key === Qt.Key_Up || e.key === Qt.Key_Down) root.go(root.sel + (e.key === Qt.Key_Up ? -1 : 1));
+                                else if (e.key === Qt.Key_Escape || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) stage.forceActiveFocus();
+                                else return;
+                                e.accepted = true;
+                            }
+                        }
                     }
-                    // Glyph-полосы: справа громкость, снизу прогресс
-                    Seg { visible: Theme.state.edges; x: parent.width - 12; y: 140; width: 4; height: 200; n: 12; f: 0.6; vertical: true }
-                    Seg { visible: Theme.state.edges; x: 230; y: parent.height - 10; width: 300; height: 4; n: 24; f: 0.4 }
                 }
 
                 Column {
@@ -771,36 +871,63 @@ PanelWindow {
                 }
             }
 
-            // имя в приветствии; пусто — $USER
-            Rectangle {
-                width: 760
-                height: 72
-                radius: Theme.corner(36)
-                color: Theme.s2
-                border { width: name.activeFocus ? 1 : 0; color: Theme.fg }
-                Lb { id: nameL; x: 30; anchors.verticalCenter: parent.verticalCenter; text: "name"; color: name.activeFocus ? Theme.fg : Theme.grey }
-                TextInput {
-                    id: name
-                    anchors { left: nameL.right; leftMargin: 24; right: parent.right; rightMargin: 30; verticalCenter: parent.verticalCenter }
-                    text: Theme.state.name
-                    maximumLength: 24
-                    activeFocusOnTab: true
-                    font { family: Theme.ui; pixelSize: 24 }
-                    color: Theme.fg
-                    selectionColor: Theme.s3
-                    clip: true
-                    onTextEdited: Theme.state.name = text
-                    cursorDelegate: Rectangle {
-                        width: 2
-                        color: name.activeFocus ? Theme.accent : "transparent"
-                        Timer { running: name.activeFocus; interval: 500; repeat: true; onTriggered: parent.opacity = 1 - parent.opacity }
+            // Lucent (Nothing OS 5): прозрачное матовое стекло по отдельным элементам + сила прозрачности
+            Row {
+                spacing: 40
+
+                Column {
+                    width: 760
+                    spacing: 14
+
+                    Item {
+                        width: parent.width
+                        height: 18
+                        Lb { text: "lucent · transparency" + (Rules.blurOn ? "" : " · blur off") }
+                        Row {
+                            anchors.right: parent.right
+                            spacing: 18
+                            Lb {
+                                text: "all"
+                                color: look.glassCount < Theme.glassParts.length ? Theme.fg : Theme.mute
+                                TapHandler { onTapped: Theme.setAllGlass(true) }
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            }
+                            Lb {
+                                text: "none"
+                                color: look.glassCount > 0 ? Theme.fg : Theme.mute
+                                TapHandler { onTapped: Theme.setAllGlass(false) }
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            }
+                        }
                     }
-                    Text { visible: !name.text; text: Quickshell.env("USER"); font: name.font; color: Theme.mute }
-                    Keys.onPressed: e => {
-                        if (e.key === Qt.Key_Up || e.key === Qt.Key_Down) root.go(root.sel + (e.key === Qt.Key_Up ? -1 : 1));
-                        else if (e.key === Qt.Key_Escape || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) stage.forceActiveFocus();
-                        else return;
-                        e.accepted = true;
+
+                    Grid {
+                        columns: 4
+                        columnSpacing: 12
+                        rowSpacing: 14
+                        Toggle { id: lucentBar; width: 181; text: "bar"; on: Theme.isGlass("bar"); onFlip: Theme.setGlass("bar", !on) }
+                        Toggle { id: lucentDeck; width: 181; text: "deck"; on: Theme.isGlass("deck"); onFlip: Theme.setGlass("deck", !on) }
+                        Toggle { id: lucentWidgets; width: 181; text: "widgets"; on: Theme.isGlass("widgets"); onFlip: Theme.setGlass("widgets", !on) }
+                        Toggle { id: lucentTerm; width: 181; text: "terminal"; on: Theme.isGlass("term"); onFlip: Theme.setGlass("term", !on) }
+                        Toggle { id: lucentQuick; width: 181; text: "quick"; on: Theme.isGlass("quick"); onFlip: Theme.setGlass("quick", !on) }
+                        Toggle { id: lucentPanels; width: 181; text: "panels"; on: Theme.isGlass("panels"); onFlip: Theme.setGlass("panels", !on) }
+                        Toggle { id: lucentIsland; width: 181; text: "island"; on: Theme.isGlass("island"); onFlip: Theme.setGlass("island", !on) }
+                    }
+                }
+
+                Item {
+                    width: 200
+                    height: 174
+                    Dial {
+                        id: glassDial
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        size: 136
+                        from: 15
+                        to: 85
+                        step: 5
+                        label: "glass · %"
+                        value: Theme.state.glassAlpha
+                        onMoved: v => Theme.state.glassAlpha = v
                     }
                 }
             }
@@ -1484,6 +1611,8 @@ PanelWindow {
 
     // экран в миниатюре 16:10: обои (сетка точек, если включена) и бар; k — логический px экрана в px макета
     component Mini: Rectangle {
+        id: mini
+        property color barColor: Theme.surf("bar")
         readonly property real k: width / (Rules.mon.w ? Rules.mon.w / Rules.scale : Quickshell.screens[0]?.width ?? 1920)
         width: 760
         height: 475
@@ -1505,8 +1634,10 @@ PanelWindow {
             width: onTop ? parent.width - 28 * u : 64 * u
             height: onTop ? 64 * u : parent.height - 28 * u
             radius: Theme.corner(Math.min(width, height) / 2)
-            color: Theme.s1
-            border { width: 1; color: Theme.s2 }
+            color: mini.barColor
+            border { width: 1; color: Theme.rim("bar") }
+            Behavior on color { ColorAnimation { duration: Theme.t } }
+            Behavior on border.color { ColorAnimation { duration: Theme.t } }
         }
     }
 

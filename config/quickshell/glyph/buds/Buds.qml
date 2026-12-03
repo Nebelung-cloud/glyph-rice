@@ -87,6 +87,16 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "glyph-buds"
 
+    readonly property real screenW: (screen?.width ?? Quickshell.screens[0]?.width ?? 1920) / Theme.s
+    readonly property real screenH: (screen?.height ?? Quickshell.screens[0]?.height ?? 1080) / Theme.s
+    GlassWall {
+        id: budsGlass
+        active: Theme.isGlass("island") && root.visible
+        screenName: root.screen?.name ?? ""
+        screenW: root.screenW
+        screenH: root.screenH
+    }
+
     Stage {
         Rectangle {
             id: card
@@ -96,8 +106,17 @@ PanelWindow {
             width: 420
             height: 456
             radius: Theme.corner(44)
-            color: Theme.s1
-            border { width: 1; color: Theme.s2 }
+            color: budsGlass.ready ? "transparent" : Theme.surf("island")
+            border { width: budsGlass.ready ? 0 : 1; color: Theme.rim("island") }
+            Glass {
+                wall: budsGlass
+                part: "island"
+                rad: card.radius
+                rx: (root.screenW - 460) / 2 + card.x
+                ry: root.screenH - 520 + card.y
+                sw: root.screenW
+                sh: root.screenH
+            }
             opacity: Math.min(1, root.t * 1.5)
 
             HoverHandler { id: hov }
