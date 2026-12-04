@@ -71,12 +71,15 @@ WlSessionLockSurface {
             Num { text: Qt.formatTime(clock.date, "mm"); font.pixelSize: 400 }
         }
         Lb {
-            anchors.horizontalCenter: parent.horizontalCenter
+            anchors { left: parent.left; right: parent.right; leftMargin: 80; rightMargin: 80 }
+            horizontalAlignment: Text.AlignHCenter
+            maximumLineCount: 1
+            elide: Text.ElideRight
             y: 600
             opacity: root.ph(0.25, 0.65)
             transform: Translate { y: 16 * (1 - root.ph(0.25, 0.65)) }
             text: [Weather.ok ? `${Math.round(Weather.now.temp)}° ${Weather.name(Weather.now.code)}` : "",
-                   Media.player?.trackTitle ? `${Media.player.trackTitle} — ${Media.player.trackArtist}` : ""].filter(Boolean).join(" · ")
+                   Media.title ? [Media.title, Media.artist].filter(Boolean).join(" — ") : ""].filter(Boolean).join(" · ")
         }
 
         Row {

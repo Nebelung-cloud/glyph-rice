@@ -222,16 +222,18 @@ PanelWindow {
                     Text {
                         width: parent.width
                         topPadding: 10
+                        maximumLineCount: 1
                         elide: Text.ElideRight
-                        text: root.player?.trackTitle || "Nothing on"
+                        text: Media.title || "Nothing on"
                         textFormat: Text.PlainText
                         font { family: Theme.ui; pixelSize: 26; weight: Font.DemiBold }
                         color: Theme.fg
                     }
                     Text {
                         width: parent.width
+                        maximumLineCount: 1
                         elide: Text.ElideRight
-                        text: root.player?.trackArtist ?? ""
+                        text: Media.artist
                         textFormat: Text.PlainText
                         font { family: Theme.ui; pixelSize: 15 }
                         color: Theme.grey
