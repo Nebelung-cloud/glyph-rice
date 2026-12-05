@@ -159,7 +159,7 @@ PanelWindow {
             height: Math.min(stage.height - 280, 760)
             opacity: root.t
             radius: Theme.corner(44)
-            color: panelGlass.ready ? "transparent" : Theme.surf("panels")
+            color: panelGlass.ready ? "transparent" : Theme.surf("panels", false)
             border { width: panelGlass.ready ? 0 : 1; color: Theme.rim("panels") }
             Glass { wall: panelGlass; part: "panels"; rad: panel.radius; rx: panel.x; ry: panel.y; sw: stage.width; sh: stage.height }
             MouseArea { anchors.fill: parent }

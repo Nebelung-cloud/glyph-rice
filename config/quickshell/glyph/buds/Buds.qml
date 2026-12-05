@@ -106,7 +106,7 @@ PanelWindow {
             width: 420
             height: 456
             radius: Theme.corner(44)
-            color: budsGlass.ready ? "transparent" : Theme.surf("island")
+            color: budsGlass.ready ? "transparent" : Theme.surf("island", false)
             border { width: budsGlass.ready ? 0 : 1; color: Theme.rim("island") }
             Glass {
                 wall: budsGlass

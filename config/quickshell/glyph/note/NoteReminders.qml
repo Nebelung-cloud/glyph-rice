@@ -6,7 +6,9 @@ Scope {
     id: root
 
     required property string directory
+    property bool active: false
     readonly property var deadlines: Theme.state.noteReminders
+    readonly property bool hasDeadlines: root.directory !== "" && Object.keys(root.deadlines).length > 0
     property double now: Date.now()
 
     function pending(name) { return !!name && deadlines[name] > 0; }
@@ -28,20 +30,52 @@ Scope {
         Theme.state.noteReminders = next;
     }
 
-    onDeadlinesChanged: now = Date.now()
+    function nextInterval(current) {
+        if (root.active) return 1000;
+        let soonest = Infinity;
+        for (const name of Object.keys(root.deadlines)) {
+            const ms = root.deadlines[name] - current;
+            if (ms < soonest) soonest = ms;
+        }
+        return Math.max(1000, Math.min(30000, Math.ceil(soonest)));
+    }
 
-    Timer {
-        interval: 1000
-        repeat: true
-        running: root.directory !== "" && Object.keys(root.deadlines).length > 0
-        onTriggered: {
-            root.now = Date.now();
-            const due = Object.keys(root.deadlines).filter(name => root.deadlines[name] <= root.now);
-            if (!due.length) return;
+    function tick() {
+        if (!hasDeadlines) {
+            poll.stop();
+            return;
+        }
+        const current = Date.now();
+        if (root.active) root.now = current;
+        const due = Object.keys(root.deadlines).filter(name => root.deadlines[name] <= current);
+        if (due.length) {
             const next = Object.assign({}, root.deadlines);
             for (const name of due) delete next[name];
             Theme.state.noteReminders = next;
             Quickshell.execDetached(["python3", Quickshell.shellPath("note/notes.py"), "remind", root.directory, ...due]);
+            if (!Object.keys(next).length) {
+                poll.stop();
+                return;
+            }
         }
+        poll.interval = nextInterval(current);
+        poll.restart();
+    }
+
+    onDeadlinesChanged: {
+        if (active) now = Date.now();
+        tick();
+    }
+    onDirectoryChanged: tick()
+    onActiveChanged: {
+        if (active) now = Date.now();
+        if (hasDeadlines) tick();
+    }
+
+    Timer {
+        id: poll
+        interval: 1000
+        repeat: false
+        onTriggered: root.tick()
     }
 }

@@ -71,6 +71,7 @@ ShellRoot {
     // hypr как у demonshot: его Rules (settings/Rules.qml, тот же ~/.config/demonshot/rules.json) ставит монитор, ввод,
     // движение, ночник и hypridle; сверху Theme.apply — свои цвета рамок, скругление и kitty. Его же зовём при смене темы
     Component.onCompleted: {
+        termGlass = Theme.isGlass("term");
         hypr();
         if (Theme.state.paint) Theme.apps(); // rice start ставит ссылки на term/ — цвет надо вернуть
         Rules.night();
@@ -115,7 +116,7 @@ ShellRoot {
             Theme.state.paintAt = 0;
         }
     }
-    property bool termGlass: Theme.isGlass("term")
+    property bool termGlass: false
     Connections {
         target: Theme.state
         function onRoundingChanged() { Theme.apply(); }
@@ -126,6 +127,8 @@ ShellRoot {
             Theme.apply();
         }
         function onGlassAlphaChanged() { if (Theme.isGlass("term")) Theme.apply(); }
+        function onNotifyCapsLockChanged() { if (Theme.state.notifyCapsLock) Sys.refreshKeyboard(); }
+        function onNotifyNumLockChanged() { if (Theme.state.notifyNumLock) Sys.refreshKeyboard(); }
     }
     // режим ultra включает/снимает blur и тени поверх настроек — окна перекрасить (герцы и движение ставит сам Rules.setMode).
     // Игровой — то же и ещё анимации
@@ -152,7 +155,7 @@ ShellRoot {
     Shortcut { name: "quick"; description: "quick settings"; onPressed: quick.toggle() }
     Shortcut { name: "ward"; description: "quick settings"; onPressed: quick.toggle() } // Super+N у demonshot — те же тумблеры
     Shortcut { name: "settings"; description: "settings"; onPressed: prefs.toggle() }
-    Shortcut { name: "keyboardLocks"; description: "refresh Caps Lock and Num Lock"; onReleased: Sys.refreshKeyboard() }
+    Shortcut { name: "keyboardLocks"; description: "refresh Caps Lock and Num Lock"; onReleased: if (Theme.state.notifyCapsLock || Theme.state.notifyNumLock) Sys.refreshKeyboard() }
     Shortcut { name: "power"; description: "power menu"; onPressed: power.visible ? power.close() : power.open() }
     Shortcut { name: "shot"; description: "screenshot"; onPressed: shot.open() }
     Shortcut { name: "pact"; description: "vpn: clash verge"; onPressed: vpn.toggle() }

@@ -44,9 +44,11 @@ Singleton {
 
     // ---- раскладка: старт — main-клавиатура из hyprctl, дальше событие activelayout ----
     property string kbd: ""
+    property string mainKbdName: ""
     property var keyboardLayouts: []
     property var capsLock: null
     property var numLock: null
+    property var kbdLocks: ({})
     signal keyboardLockChanged(string key, bool enabled)
     function refreshKeyboard() { keyboardRead.restart(); }
     Timer { id: keyboardRead; interval: 30; onTriggered: if (!keyboard.running) keyboard.running = true; else restart() }
@@ -63,21 +65,39 @@ Singleton {
                 const variants = main?.variant?.split(",") ?? [];
                 root.keyboardLayouts = layouts.map((layout, i) => variants[i] ? `${layout} (${variants[i]})` : layout).filter(Boolean);
                 if (!main) return;
+                root.mainKbdName = main.name ?? "";
                 if (!root.kbd) root.kbd = main.active_keymap ?? "";
-                const caps = root.capsLock;
-                const num = root.numLock;
-                root.capsLock = main.capsLock ?? null;
-                root.numLock = main.numLock ?? null;
-                if (caps !== null && root.capsLock !== null && caps !== root.capsLock)
-                    root.keyboardLockChanged("Caps Lock", root.capsLock);
-                if (num !== null && root.numLock !== null && num !== root.numLock)
-                    root.keyboardLockChanged("Num Lock", root.numLock);
+                const prev = root.kbdLocks;
+                const next = {};
+                let capsEvent = null;
+                let numEvent = null;
+                for (const k of keys) {
+                    if (!k?.name) continue;
+                    const c = k.capsLock ?? null;
+                    const n = k.numLock ?? null;
+                    next[k.name] = { caps: c, num: n };
+                    const old = prev[k.name];
+                    if (old) {
+                        if (old.caps !== null && c !== null && old.caps !== c) capsEvent = c;
+                        if (old.num !== null && n !== null && old.num !== n) numEvent = n;
+                    }
+                }
+                root.kbdLocks = next;
+                root.capsLock = capsEvent !== null ? capsEvent : (main.capsLock ?? null);
+                root.numLock = numEvent !== null ? numEvent : (main.numLock ?? null);
+                if (capsEvent !== null) root.keyboardLockChanged("Caps Lock", capsEvent);
+                if (numEvent !== null) root.keyboardLockChanged("Num Lock", numEvent);
             }
         }
     }
     Connections {
         target: Hyprland
-        function onRawEvent(e) { if (e.name === "activelayout") root.kbd = e.data.slice(e.data.indexOf(",") + 1); }
+        function onRawEvent(e) {
+            if (e.name !== "activelayout") return;
+            const comma = e.data.indexOf(",");
+            const dev = comma >= 0 ? e.data.slice(0, comma) : "";
+            if (!root.mainKbdName || dev === root.mainKbdName) root.kbd = e.data.slice(comma + 1);
+        }
     }
     readonly property string layout: kbd.slice(0, 2).toLowerCase() // "English (US)" → en
 

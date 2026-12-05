@@ -363,7 +363,7 @@ PanelWindow {
         width: span * 220 + (span - 1) * 20
         height: 220
         radius: round ? 110 : Theme.corner(40)
-        color: glassWall.ready ? "transparent" : Theme.surf("widgets")
+        color: glassWall.ready ? "transparent" : Theme.surf("widgets", false)
         border { width: glassWall.ready ? 0 : 1; color: Theme.rim("widgets") }
         Glass {
             wall: glassWall
@@ -385,7 +385,7 @@ PanelWindow {
         width: 220
         height: 220
         radius: 110
-        color: glassWall.ready ? "transparent" : Theme.surf("widgets")
+        color: glassWall.ready ? "transparent" : Theme.surf("widgets", false)
         border { width: glassWall.ready ? 0 : 1; color: Theme.rim("widgets") }
         Glass {
             wall: glassWall

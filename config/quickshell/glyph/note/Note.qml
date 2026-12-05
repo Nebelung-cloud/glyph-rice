@@ -32,21 +32,28 @@ PanelWindow {
     property bool drawer: false
     property bool reminderMenuOpen: false
 
-    NoteReminders { id: reminders; directory: root.dir }
+    NoteReminders { id: reminders; directory: root.dir; active: root.visible }
     readonly property bool reminderPending: reminders.pending(cur)
     property real t: shown ? 1 : 0
     Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
     property real dt: drawer ? 1 : 0
     Behavior on dt { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
 
-    function open() { shown = true; refresh(); }
+    function ensureDir() {
+        if (!dir && (!job || job.action !== "directory")) start("directory", []);
+    }
+    function open() {
+        shown = true;
+        if (dir) refresh();
+        else ensureDir();
+    }
     function close() {
         hide();
         if (!booted || transition) return;
         autosave.stop();
-        advance();
+        advance(true);
     }
-    function hide() { shown = false; drawer = false; reminderMenuOpen = false; input.text = ""; }
+    function hide() { shown = false; drawer = false; reminderMenuOpen = false; input.text = ""; searchTimer.stop(); }
 
     function toggleReminderMenu() {
         if (reminderMenuOpen) {
@@ -104,7 +111,7 @@ PanelWindow {
     }
 
     // Смена заметки ждёт завершения записи. При ошибке редактор сохраняет исходный буфер.
-    function advance() {
+    function advance(allowEmptyTrash = true) {
         if (job || !booted) return;
         const next = transition;
         if (next?.action === "trash" && next.note.name === cur) {
@@ -116,7 +123,7 @@ PanelWindow {
                 start("save", [cur, version], ed.text);
                 return;
             }
-            if (cur) {
+            if (allowEmptyTrash && cur) {
                 start("trash", [cur, version]);
                 return;
             }
@@ -128,7 +135,7 @@ PanelWindow {
             notice("reminder set", false);
             return;
         }
-        if (next.action === "read" && next.note.name !== cur) {
+        if (next.action === "read" && (next.note.name !== cur || next.note.version !== version)) {
             start("read", [next.note.name]);
             return;
         }
@@ -171,20 +178,22 @@ PanelWindow {
             catch (_) { code = 1; }
         }
         if (code !== 0) {
+            const implicitTrash = completed.action === "trash" && completed.name === cur && !ed.text.trim() && transition?.action !== "trash";
             transition = null;
             autosave.stop();
+            if (implicitTrash && (code === 3 || code === 4)) setEditor(cur, version, savedText);
             if (completed.action === "directory") notice("notes folder unavailable", true);
             else if (code === 3 && ed.text !== savedText && ed.text.trim())
                 notice("file changed · ctrl+shift+s to save a copy", true);
             else if (code === 3) notice("file changed on disk", true);
-            else if (code === 4) notice("trash requires gio", true);
+            else if (code === 4) notice("trash requires gio or trash-put", true);
             else notice(completed.action + " failed", true);
             return;
         }
         switch (completed.action) {
         case "directory":
             dir = data;
-            refresh();
+            if (shown) refresh();
             return;
         case "read":
             setEditor(completed.name, data.version, data.text);
@@ -200,6 +209,7 @@ PanelWindow {
             break;
         case "trash":
             reminders.cancel(completed.name);
+            notes = notes.filter(n => n.name !== completed.name);
             if (cur === completed.name) setEditor("", "", "");
             if (transition?.action === "trash" && transition.note.name === completed.name) transition = null;
             notice("moved to trash", false);
@@ -254,10 +264,19 @@ PanelWindow {
                 listedQuery = query;
             } catch (_) { code = 1; }
         }
-        if (code !== 0) notice("notes list unavailable", true);
+        if (code !== 0) {
+            if (lister.query === query) {
+                notes = [];
+                listedQuery = query;
+            }
+            notice("notes list unavailable", true);
+        }
         if (!booted && lister.query === query) {
             booted = true;
             if (code === 0 && notes.length && query === "") load(notes[0]);
+        } else if (code === 0 && lister.query === query && shown && cur && ed.text === savedText && !job && !transition) {
+            const current = notes.find(n => n.name === cur);
+            if (current && current.version !== version) load(current);
         }
         if (refreshPending || lister.query !== query) Qt.callLater(refresh);
     }
@@ -320,7 +339,7 @@ PanelWindow {
     }
 
     Timer { id: searchTimer; interval: 150; onTriggered: root.refresh() }
-    Timer { id: autosave; interval: 600; onTriggered: root.advance() }
+    Timer { id: autosave; interval: 600; onTriggered: root.advance(false) }
     Timer { id: statusTimer; interval: 1600; onTriggered: root.status = "" }
 
     visible: t > 0
@@ -332,7 +351,7 @@ PanelWindow {
     WlrLayershell.namespace: "glyph-note"
 
     onShownChanged: if (shown) ed.forceActiveFocus()
-    Component.onCompleted: start("directory", [])
+    Component.onCompleted: if (Object.keys(Theme.state.noteReminders).length > 0) ensureDir()
 
     Rectangle {
         anchors.fill: parent
@@ -376,7 +395,7 @@ PanelWindow {
             height: Math.min(stage.height - 280, 684)
             opacity: root.t
             radius: Theme.corner(44)
-            color: panelGlass.ready ? "transparent" : Theme.surf("panels")
+            color: panelGlass.ready ? "transparent" : Theme.surf("panels", false)
             border { width: panelGlass.ready ? 0 : 1; color: Theme.rim("panels") }
             clip: true
             Glass { wall: panelGlass; part: "panels"; rad: card.radius; rx: card.x; ry: card.y; sw: stage.width; sh: stage.height }
@@ -575,6 +594,7 @@ PanelWindow {
             // история: выкатывается из-под правого края, карточка её подрезает
             Rectangle {
                 id: sheet
+                visible: root.dt > 0
                 width: 360
                 y: 110
                 height: parent.height - 110 - 18
@@ -674,7 +694,7 @@ PanelWindow {
                         height: 30
                         radius: 15
                         visible: hov.hovered
-                        color: copyHover.hovered ? Theme.fg : row.on ? "transparent" : Theme.s1
+                        color: copyHover.hovered ? (row.on ? Theme.fade(Theme.ink, 0.16) : Theme.fg) : row.on ? "transparent" : Theme.s1
                         Icon {
                             anchors.centerIn: parent
                             text: "\u{F0C5}"
@@ -689,7 +709,7 @@ PanelWindow {
                         height: 30
                         radius: 15
                         visible: hov.hovered
-                        color: deleteHover.hovered ? Theme.fg : row.on ? "transparent" : Theme.s1
+                        color: deleteHover.hovered ? (row.on ? Theme.fade(Theme.ink, 0.16) : Theme.fg) : row.on ? "transparent" : Theme.s1
                         Text {
                             anchors.centerIn: parent
                             text: "×"

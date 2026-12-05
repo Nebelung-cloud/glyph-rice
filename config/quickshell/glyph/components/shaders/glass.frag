@@ -37,9 +37,10 @@ void main() {
     float l = dot(w, vec3(0.299, 0.587, 0.114));
     vec3 wallCol = mix(bg.rgb, mix(w, mix(lo.rgb, hi.rgb, l), mono), bright);
 
-    vec3 col = mix(wallCol, tint.rgb, tint.a);
+    // Qt6 ShaderEffect передаёт QColor уже premultiplied — Porter-Duff source-over без двойного умножения на alpha
+    vec3 col = wallCol * (1.0 - tint.a) + tint.rgb;
     float edge = smoothstep(-1.5, -0.5, dist);
-    col = mix(col, rim.rgb, rim.a * edge);
+    col = col * (1.0 - rim.a * edge) + rim.rgb * edge;
 
     fragColor = vec4(col * mask, mask) * qt_Opacity;
 }

@@ -109,11 +109,13 @@ local function launch_app(role, fallback)
         file:close()
     end
     if id and id ~= "" then
+        local helper = "python3 " .. shell_arg(system_apps())
         local command = id == "/system"
-            and ("python3 " .. shell_arg(system_apps()) .. " launch " .. shell_arg(role))
-            or ("gtk-launch -- " .. shell_arg(id .. ".desktop"))
-        hl.exec_cmd(fallback and (command .. " || (" .. fallback .. ")") or command)
-    elseif fallback then
+            and (helper .. " launch " .. shell_arg(role))
+            or ("(" .. helper .. " launch-id " .. shell_arg(id) .. " || gtk-launch -- " .. shell_arg(id .. ".desktop") .. ")")
+        local has_fallback = fallback and fallback ~= ""
+        hl.exec_cmd(has_fallback and (command .. " || (" .. fallback .. ")") or command)
+    elseif fallback and fallback ~= "" then
         hl.exec_cmd(fallback)
     end
 end

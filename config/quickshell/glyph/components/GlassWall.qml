@@ -39,9 +39,11 @@ Item {
             anchors.fill: parent
             visible: false
             source: root.want ? Theme.url(root.wallPath) : ""
+            cache: false
             fillMode: Image.PreserveAspectCrop
             sourceSize: Qt.size(Math.max(320, Math.round(root.height * 2)), Math.max(220, root.height))
             asynchronous: true
+            onSourceChanged: if (status === Image.Ready && root.want) bake.restart()
             onStatusChanged: {
                 if (status === Image.Ready && root.want) bake.restart();
                 else if (status !== Image.Ready) root.ready = false;

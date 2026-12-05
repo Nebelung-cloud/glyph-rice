@@ -135,13 +135,13 @@ format = "( [\\(](bright-black)([+$added]($added_style))([-$deleted]($deleted_st
 [direnv]
 disabled = false
 symbol = ""
-loaded_msg = "ENV"
+loaded_msg = "ON"
 unloaded_msg = ""
 allowed_msg = ""
-not_allowed_msg = "ENV?"
-denied_msg = "ENV!"
+not_allowed_msg = "?"
+denied_msg = "!"
 style = "white"
-format = "([●](white) [$loaded$allowed]($style) [·](bright-black) )"
+format = "([●](white) [ENV](bright-black) [$loaded$allowed]($style) [·](bright-black) )"
 
 [nodejs]
 version_format = "${major}.${minor}"
@@ -198,5 +198,5 @@ style = "bold red"
 [time]
 disabled = false
 time_format = "%R"
-style = "bright-black"
+style = "white"
 format = "[$time]($style)"

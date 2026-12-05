@@ -157,9 +157,9 @@ Column {
 
                     FileView {
                         id: file
-                        path: roleRow.modelData.systemOnly ? "" : Theme.riceState + "/glyph-apps/" + roleRow.modelData.id
+                        path: root.active && !roleRow.modelData.systemOnly ? Theme.riceState + "/glyph-apps/" + roleRow.modelData.id : ""
                         printErrors: false
-                        watchChanges: !roleRow.modelData.systemOnly
+                        watchChanges: root.active && !roleRow.modelData.systemOnly
                         atomicWrites: true
                         onFileChanged: reload()
                         onLoadFailed: err => {
@@ -214,7 +214,11 @@ Column {
                     selectionColor: Theme.mute
                     Accessible.name: "Search apps"
                     Text { visible: !search.text; text: "Search apps"; font: search.font; color: Theme.grey }
-                    Keys.onDownPressed: if (apps.count) apps.forceActiveFocus()
+                    Keys.onUpPressed: event => event.accepted = true
+                    Keys.onDownPressed: event => {
+                        if (apps.count) apps.forceActiveFocus();
+                        event.accepted = true;
+                    }
                 }
             }
 
@@ -226,6 +230,7 @@ Column {
                 spacing: 5
                 boundsBehavior: Flickable.StopAtBounds
                 activeFocusOnTab: true
+                keyNavigationEnabled: false
                 model: {
                     const query = search.text.trim().toLowerCase();
                     const choices = root.system ? root.currentSystem?.choices ?? [] : root.shortcutApps;
@@ -235,7 +240,7 @@ Column {
                         .sort((a, b) => Number(b.id === first) - Number(a.id === first)
                             || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
                     if (root.system || query) return matches;
-                    if (root.selected?.modelData.formats) matches.unshift({
+                    if (root.selected?.modelData.formats && !root.systemError) matches.unshift({
                         id: root.followSystem, name: "Follow system default",
                         icon: "emblem-symbolic-link", detail: root.selected.systemInfo ? root.selected.systemName : ""
                     });
@@ -248,8 +253,12 @@ Column {
                 }
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Left) root.selected?.forceActiveFocus();
-                    else if (event.key === Qt.Key_Up && currentIndex <= 0) search.forceActiveFocus();
-                    else if (currentItem && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space))
+                    else if (event.key === Qt.Key_Up) {
+                        if (currentIndex <= 0) search.forceActiveFocus();
+                        else decrementCurrentIndex();
+                    } else if (event.key === Qt.Key_Down) {
+                        incrementCurrentIndex();
+                    } else if (currentItem && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space))
                         root.save(currentItem.modelData.id);
                     else return;
                     event.accepted = true;
@@ -310,6 +319,8 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
             width: visible ? 24 : 0
             height: 24
+            sourceSize: Qt.size(24, 24)
+            asynchronous: true
             visible: !!choice.appIcon
             source: visible ? Quickshell.iconPath(choice.appIcon, "application-x-executable") : ""
         }

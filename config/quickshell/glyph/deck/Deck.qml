@@ -108,7 +108,7 @@ Scope {
                     height: root.h + 52
                     opacity: win.t // не visible: у скрытого Row ширина 0, а по ней меряется окно
                     radius: Theme.corner(40)
-                    color: deckGlass.ready ? "transparent" : Theme.surf("deck")
+                    color: deckGlass.ready ? "transparent" : Theme.surf("deck", false)
                     border { width: deckGlass.ready ? 0 : 1; color: Theme.rim("deck") }
                     Glass {
                         wall: deckGlass

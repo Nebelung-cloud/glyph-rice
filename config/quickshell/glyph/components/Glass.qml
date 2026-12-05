@@ -13,7 +13,7 @@ Item {
     property real ry: 0
     property real sw: 1920
     property real sh: 1080
-    property color tint: Theme.surf(part)
+    property color tint: Theme.surf(part, true)
     property color rim: Theme.rim(part)
     Behavior on tint { ColorAnimation { duration: Theme.t } }
     Behavior on rim { ColorAnimation { duration: Theme.t } }

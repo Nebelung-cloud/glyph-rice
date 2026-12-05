@@ -86,7 +86,7 @@ Scope {
     }
 
     // Состояние клавиатуры берём из Hyprland, как и для индикатора раскладки в баре.
-    property string previousLayout: ""
+    property string previousLayout: Sys.kbd
     Connections {
         target: Sys
         function onKbdChanged() {
@@ -238,7 +238,7 @@ Scope {
                             opacity: c.drop
                             radius: Theme.corner(Math.min(34, height / 2))
                             clip: true
-                            color: islGlass.ready ? "transparent" : Theme.surf("island")
+                            color: islGlass.ready ? "transparent" : Theme.surf("island", false)
                             border { width: islGlass.ready ? 0 : 1; color: c.crit ? Theme.red : Theme.isGlass("island") ? Theme.fade(Theme.fg, Theme.light ? 0.35 : 0.45) : Theme.fg }
                             Glass {
                                 wall: islGlass
@@ -395,7 +395,7 @@ Scope {
         width: vertical ? Math.max(52, box.width + 24) : box.width + 32
         height: vertical ? box.height + 36 : 52
         radius: Theme.corner(Math.min(width, height) / 2)
-        color: Theme.surf("island")
+        color: Theme.surf("island", false)
         border { width: 1; color: Theme.rim("island") }
         Grid {
             id: box

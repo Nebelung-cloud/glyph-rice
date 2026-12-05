@@ -11,16 +11,29 @@ Singleton {
 
     readonly property var place: Theme.state.weatherPlace
     readonly property string manualLoc: coordinates(place?.lat, place?.lon)
-    readonly property string envLoc: Quickshell.env("DEMONSHOT_LATLON") ?? ""
+    readonly property string envLoc: parseCoordinates(Quickshell.env("DEMONSHOT_LATLON"))
     property string detectedLoc: ""
     readonly property string loc: manualLoc || envLoc || detectedLoc
     property var now: null     // { temp, feels, code, wind, windDir, gusts, humidity, pressure, rain, day }
     property var days: []      // [{ date, code, max, min, rain }]
     property var sun: null     // { rise, set } — Date сегодня
     readonly property bool ok: now !== null
+    property int retryStep: 0
     function coordinates(lat, lon) {
         return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
             ? `${lat},${lon}` : "";
+    }
+    function parseCoordinates(value) {
+        if (!value) return "";
+        const parts = value.trim().split(",");
+        if (parts.length !== 2) return "";
+        const [lat, lon] = parts.map(s => Number(s.trim()));
+        return coordinates(lat, lon);
+    }
+    function scheduleRetry() {
+        const delays = [120000, 300000, 900000, 1800000];
+        retry.interval = delays[Math.min(retryStep++, delays.length - 1)];
+        retry.restart();
     }
 
     readonly property var names: ({ 0: "clear", 1: "mostly clear", 2: "cloudy", 3: "overcast", 45: "fog", 48: "fog",
@@ -50,7 +63,7 @@ Singleton {
     Process {
         id: where
         command: ["curl", "-sf", "--max-time", "10", "https://ipinfo.io/loc"]
-        onExited: if (!root.loc) retry.restart()
+        onExited: if (!root.loc) root.scheduleRetry()
         stdout: StdioCollector {
             onStreamFinished: {
                 if (!/^-?[\d.]+,-?[\d.]+$/.test(text.trim())) return;
@@ -60,20 +73,19 @@ Singleton {
         }
     }
 
-    // open-meteo бывает перегружен — тогда повтор через 2 мин
+    // open-meteo бывает перегружен — тогда повтор с экспоненциальной паузой (2 → 5 → 15 → 30 мин)
     function refresh() {
         if (!loc) {
             if (!where.running) where.running = true;
             return;
         }
-        if (fetch.running) return;
+        if (fetch.running && fetch.location === loc) return;
         const [lat, lon] = loc.split(",").map(encodeURIComponent);
         fetch.location = loc;
-        fetch.command = ["curl", "-sf", "--max-time", "15", `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}`
+        fetch.exec(["curl", "-sf", "--max-time", "15", `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}`
             + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,surface_pressure,precipitation_probability,is_day"
             + "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max"
-            + "&wind_speed_unit=ms&timezone=auto&forecast_days=5"];
-        fetch.running = true;
+            + "&wind_speed_unit=ms&timezone=auto&forecast_days=5"]);
     }
 
     Timer { id: retry; interval: 120000; onTriggered: root.refresh() }
@@ -81,14 +93,18 @@ Singleton {
     Process {
         id: fetch
         property string location
-        onExited: if (location !== root.loc) Qt.callLater(root.refresh)
+        onExited: code => {
+            if (location !== root.loc) Qt.callLater(root.refresh);
+            else if (code !== 0) root.scheduleRetry();
+        }
         stdout: StdioCollector {
             onStreamFinished: {
-                if (fetch.location !== root.loc) return;
+                if (fetch.location !== root.loc || !text.trim()) return;
                 let j;
-                try { j = JSON.parse(text); } catch (e) { retry.restart(); return; }
+                try { j = JSON.parse(text); } catch (e) { root.scheduleRetry(); return; }
                 const c = j?.current, d = j?.daily;
-                if (!c || !d?.time?.length) { retry.restart(); return; }
+                if (!c || !d?.time?.length) { root.scheduleRetry(); return; }
+                root.retryStep = 0;
                 root.now = { temp: c.temperature_2m, feels: c.apparent_temperature, code: c.weather_code, wind: c.wind_speed_10m,
                     windDir: c.wind_direction_10m, gusts: c.wind_gusts_10m, humidity: c.relative_humidity_2m,
                     pressure: c.surface_pressure, rain: c.precipitation_probability, day: c.is_day === 1 };
@@ -107,6 +123,7 @@ Singleton {
         now = null;
         days = [];
         sun = null;
+        retryStep = 0;
         retry.stop();
         Qt.callLater(refresh);
     }

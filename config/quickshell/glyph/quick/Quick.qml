@@ -56,7 +56,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: "#000000"
+        color: Theme.bg
         opacity: (Theme.isGlass("quick") ? 0.25 : 0.35) * root.t
         MouseArea { anchors.fill: parent; onClicked: root.close() }
     }
@@ -87,7 +87,7 @@ PanelWindow {
                 height: col.height + 44
                 opacity: root.t
                 radius: Theme.corner(36)
-                color: quickGlass.ready ? "transparent" : Theme.surf("quick")
+                color: quickGlass.ready ? "transparent" : Theme.surf("quick", false)
                 border { width: quickGlass.ready ? 0 : 1; color: Theme.rim("quick") }
                 Glass {
                     wall: quickGlass

@@ -43,6 +43,7 @@ hl.window_rule({
 })
 
 hl.window_rule({ match = { tag = "opaque_app" }, opaque = true })
+hl.window_rule({ match = { class = "kitty" }, opacity = "1 override" })
 
 -- Sized & Centered Floaters
 hl.window_rule({ match = { class = "org.quickshell", title = "Rice" }, float = true, center = true }) -- переключатель шеллов

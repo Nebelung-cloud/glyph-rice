@@ -23,7 +23,7 @@ Singleton {
         const id = n.desktopEntry.trim().replace(/\.desktop$/i, "");
         const name = n.appName.trim();
         if (id) {
-            const entry = DesktopEntries.byId(id);
+            const entry = DesktopEntries.byId(id) ?? DesktopEntries.heuristicLookup(id);
             return entry ? desktopApp(entry) : { key: "desktop:" + id, name: name || id };
         }
         if (name) {

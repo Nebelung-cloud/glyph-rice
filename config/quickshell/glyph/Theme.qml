@@ -167,7 +167,8 @@ Singleton {
         const v = alpha === undefined ? st.glassAlpha : alpha;
         const f = frosted === undefined ? (Rules.blurOn && !!wall) : frosted;
         const t = Math.max(15, Math.min(85, v)) / 100;
-        const a = light ? Math.max(0.20, 1 - t * 0.88) : Math.max(0.14, 1 - t);
+        // В светлой теме белая вуаль из-за sRGB-гаммы глушит обои сильнее чёрной — держим её легче
+        const a = light ? Math.max(0.10, (1 - t) * 0.65) : Math.max(0.14, 1 - t);
         // без blur или без обоев чуть плотнее, чтобы текст читался поверх пёстрых окон
         return f ? a : Math.min(0.88, a + 0.24);
     }
@@ -175,12 +176,12 @@ Singleton {
         const v = alpha === undefined ? st.glassAlpha : alpha;
         const f = frosted === undefined ? (Rules.blurOn && !!wall) : frosted;
         const t = Math.max(15, Math.min(85, v)) / 100;
-        const a = light ? Math.max(0.26, 0.85 - t * 0.65) : Math.max(0.22, 0.82 - t * 0.65);
+        const a = light ? Math.max(0.14, (0.82 - t * 0.65) * 0.68) : Math.max(0.22, 0.82 - t * 0.65);
         return f ? a : Math.min(0.92, a + 0.18);
     }
-    function surf(part) { return isGlass(part) ? fade(s1, glassFillAlpha()) : s1; }
-    function tile(part) { return isGlass(part) ? fade(s2, glassTileAlpha()) : s2; }
-    function rim(part) { return isGlass(part) ? fade(fg, light ? 0.18 : 0.16) : s2; }
+    function surf(part, frosted) { return isGlass(part) ? fade(s1, glassFillAlpha(undefined, frosted)) : s1; }
+    function tile(part, frosted) { return isGlass(part) ? fade(s2, glassTileAlpha(undefined, frosted)) : s2; }
+    function rim(part) { return isGlass(part) ? fade(fg, light ? 0.14 : 0.16) : s2; }
     // радиус угла панели, плитки, пилюли — по настройке corners (prefs → WINDOWS → panels): 0 прямые, 100 как задумано
     function corner(px) { return px * st.corners / 100; }
     // часы по настройке 12/24: «09» или «9»
@@ -292,13 +293,13 @@ Singleton {
         const termGlass = isGlass("term");
         hypr(`hl.config({ general = { gaps_in = ${g ? 0 : r.gapsIn}, gaps_out = ${g ? 0 : r.gapsOut}, border_size = ${g ? 1 : r.border}, allow_tearing = ${g}, `
            + `col = { active_border = ${c(fg)}, inactive_border = ${c(s3)} } }, `
-           + `decoration = { rounding = ${g ? 0 : st.rounding}, blur = { enabled = ${Rules.blurOn}, xray = ${termGlass} }, `
+           + `decoration = { rounding = ${g ? 0 : st.rounding}, blur = { enabled = ${Rules.blurOn}, xray = ${termGlass} or require("variables").blurXray }, `
            + `shadow = { enabled = ${Rules.shadowOn}, color = "${shadow}" } }, `
            + `group = { col = { border_active = ${c(fg)}, border_inactive = ${c(s3)}, border_locked_active = ${c(fg)}, border_locked_inactive = ${c(mute)} }, `
            + `groupbar = { font_family = "${mono}", text_color = ${c(fg)}, col = { active = ${c(s3)}, inactive = ${c(s1)}, locked_active = ${c(s3)}, locked_inactive = ${c(s1)} } } }, `
            + `misc = { background_color = ${c(bg)} } })`);
 
-        const termAlpha = termGlass ? Math.max(0.22, Math.min(0.92, glassFillAlpha(st.glassAlpha, Rules.blurOn) + (light ? 0.10 : 0.08))).toFixed(2) : "1";
+        const termAlpha = termGlass ? Math.max(0.22, Math.min(0.92, glassFillAlpha(st.glassAlpha, Rules.blurOn) + (light ? 0.14 : 0.08))).toFixed(2) : "1";
         kitty.setText("# glyph: written by Theme.apply(), do not edit by hand\n" + [
             ["font_family", "Space Mono"], ["window_padding_width", "26 30"], ["cursor_trail", "0"],
             ["dynamic_background_opacity", "yes"], ["background_opacity", termAlpha],
