@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import Quickshell.Networking
 import Quickshell.Services.UPower
@@ -36,6 +37,26 @@ WlSessionLockSurface {
     Stage {
         id: stage
         focus: true
+
+        // Qt Wayland при s2idle / переподключении клавиатуры сбрасывает focusWindow в nullptr, не очищая mLastKeyboardFocus:
+        // activeFocus слетает и клавиши дропаются. Возвращаем фокус, не конфликтуя с активной поверхностью другого монитора
+        readonly property bool winActive: Window.window ? Window.window.active : false
+        readonly property bool canFocus: visible && !root.auth.leaving && Boolean(Window.window) && (winActive || Qt.application.state !== Qt.ApplicationActive)
+        function ensureFocus() {
+            if (!stage.activeFocus && stage.canFocus) stage.forceActiveFocus();
+        }
+        Component.onCompleted: ensureFocus()
+        onCanFocusChanged: if (canFocus) ensureFocus()
+        onWinActiveChanged: if (winActive) ensureFocus()
+        onActiveFocusChanged: if (!activeFocus) Qt.callLater(ensureFocus)
+        Timer {
+            interval: 200
+            repeat: true
+            running: !stage.activeFocus && stage.canFocus
+            onTriggered: stage.ensureFocus()
+        }
+        HoverHandler { onHoveredChanged: if (hovered) stage.ensureFocus() }
+        TapHandler { onPressedChanged: if (pressed) stage.ensureFocus() }
 
         Keys.onPressed: e => {
             if (root.auth.leaving) return;
