@@ -13,11 +13,21 @@ cur=$(cat "$state/shell" 2>/dev/null)
 
 # терминал и приложения в духе шелла: ~/.config/<f> ссылается на term/<f> шелла. starship и fastfetch читают конфиг на каждый
 # запуск, открытые cava (USR1) и btop (USR2) перечитывают по сигналу, gtk — при смене темы (дёргаем туда-обратно),
-# qt (qtengine.colors из ~/.config/qtengine/config.json) — при следующем запуске. Настоящий файл (не ссылку) не трогаем
+# qt (qtengine.colors из ~/.config/qtengine/config.json) — при следующем запуске. Настоящий файл (не ссылку) не трогаем,
+# как и чужую ссылку (stow, свои dotfiles): меняем только пустое место и ссылки на term/ шеллов или копии в $state
+ours() {
+    [ -L "$1" ] || { [ ! -e "$1" ]; return; }
+    t=$(readlink -f "$1") || return 0
+    for d in "$q"/*/term "$state"; do
+        r=$(readlink -f "$d") || continue
+        case $t in "$r"/*) return 0 ;; esac
+    done
+    return 1
+}
 term() {
     for f in starship.toml fastfetch cava btop gtk-3.0/gtk.css gtk-4.0/gtk.css qtengine.colors; do
         [ -e "$q/$1/term/$f" ] || continue
-        [ -L "$HOME/.config/$f" ] || [ ! -e "$HOME/.config/$f" ] || continue
+        ours "$HOME/.config/$f" || continue
         ln -sfn "$q/$1/term/$f" "$HOME/.config/$f"
     done
     pkill -USR1 -x cava; pkill -USR2 -x btop
