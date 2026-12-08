@@ -315,7 +315,7 @@ Singleton {
     // gtk и qt — только при смене цвета (shell.qml): apply() зовут и на каждый шаг кольца скругления. Шаблоны — свои term/
     // (тёмная палитра glyph): её цвета в них меняются на цвета тех же ролей в палитре (серые, красный, у qt ещё
     // зелёный/жёлтый/синий… из ansi), копии — в riceState/glyph, ссылки ~/.config/… — на копии. Менять нечего — обратно на
-    // term/, как ставит rice. Настоящий файл (не ссылку) не трогаем, как rice. Подмена в два прохода через @n@: цвет палитры
+    // term/, как ставит rice. Настоящий файл и чужую ссылку (stow, свои dotfiles) не трогаем, как rice. Подмена в два прохода через @n@: цвет палитры
     // может совпасть с цветом glyph, что заменяется следом. gtk и qt берут цвета при следующем запуске: свой gtk.css gtk читает
     // один раз, дёрнуть тему не помогает (проверено на gtk 3 и 4).
     // ponytail: светлая тема здесь тёмная — база gtk тёмная (adw-gtk3-dark): у обоев — тот же вариант в тёмной, у палитр —
@@ -328,9 +328,19 @@ Singleton {
         const pairs = from.map((c, i) => [c, "#" + hex(Qt.lighter(to[i], 1))]).filter(([a, b]) => a !== b);
         const sed = pairs.map(([a], i) => ["-e", `s/${a}/@${i}@/gI`]).concat(pairs.map(([, b], i) => ["-e", `s/@${i}@/${b}/g`])).reduce((x, y) => x.concat(y), []);
         Quickshell.execDetached(["bash", "-c", `t=$1 o=$2; shift 2
+ours() {
+    [ -L "$1" ] || { [ ! -e "$1" ]; return; }
+    local p r d
+    p=$(readlink -f "$1") || return 0
+    for d in "$t" "$HOME/.config/quickshell"/*/term "$(dirname "$o")"; do
+        r=$(readlink -f "$d") || continue
+        case $p in "$r"/*) return 0 ;; esac
+    done
+    return 1
+}
 for f in gtk-3.0/gtk.css gtk-4.0/gtk.css qtengine.colors; do
     l=$HOME/.config/$f
-    [ -L "$l" ] || [ ! -e "$l" ] || continue
+    ours "$l" || continue
     if [ $# -gt 0 ]; then mkdir -p "$(dirname "$o/$f")" && sed "$@" "$t/$f" > "$o/$f" && ln -sfn "$o/$f" "$l"; else ln -sfn "$t/$f" "$l"; fi
 done`,
             "bash", Quickshell.shellPath("term"), riceState + "/glyph"].concat(sed));
