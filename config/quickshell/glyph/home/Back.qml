@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs
 import qs.components
+import qs.settings
 
 // подложка дома, отдельным окном на слое background: сетка точек, полутоновый шар, обои. Сам дом (часы, бенто) — слоем
 // выше, прозрачный: он перерисовывается часто (двоеточие, кольца, крутящаяся обложка), а обои — полноэкранный шейдер,
@@ -20,7 +21,7 @@ PanelWindow {
 
     readonly property bool home: (Hyprland.monitorFor(screen)?.activeWorkspace?.toplevels.values.length ?? 0) === 0 // пуст свой экран
     property real phase: 0
-    Timer { running: root.home && orb.visible; interval: 100; repeat: true; onTriggered: root.phase += 0.1 }
+    Timer { running: root.home && orb.visible && Rules.moving; interval: 125; repeat: true; onTriggered: root.phase = (root.phase + 0.125) % 8 }
 
     Stage {
         id: stage

@@ -272,6 +272,7 @@ Scope {
                                         anchors.centerIn: parent
                                         width: 28
                                         height: 28
+                                        asynchronous: true
                                         visible: status === Image.Ready
                                         source: c.icon ? Quickshell.iconPath(c.icon, true) : ""
                                         sourceSize: Qt.size(28, 28)
@@ -372,7 +373,7 @@ Scope {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 26 }
             Icon { text: "\u{F01DA}" }
             Lb { text: root.task?.summary ?? ""; color: Theme.fg }
-            Num { text: Math.round(root.progress * 100) + "%"; font.pixelSize: 26 }
+            Num { text: visible ? Math.round(root.progress * 100) + "%" : ""; font.pixelSize: 26 }
         }
     }
 

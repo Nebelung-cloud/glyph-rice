@@ -39,7 +39,7 @@ Item {
             anchors.fill: parent
             visible: false
             source: root.want ? Theme.url(root.wallPath) : ""
-            cache: false
+            cache: true // 320×H (~250 KB) делится между всеми окнами вместо декода JPEG с диска на каждый попап
             fillMode: Image.PreserveAspectCrop
             sourceSize: Qt.size(Math.max(320, Math.round(root.height * 2)), Math.max(220, root.height))
             asynchronous: true
@@ -62,6 +62,7 @@ Item {
     ShaderEffectSource {
         id: src
         sourceItem: root.want ? host : null
+        textureSize: Qt.size(root.width, root.height) // без DPR-оверсэмплинга для размытой подложки (−4× VRAM на 2× HiDPI)
         live: false
         hideSource: true
         smooth: true

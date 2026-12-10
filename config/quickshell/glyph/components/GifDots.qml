@@ -10,9 +10,10 @@ Item {
     property color bg: Theme.s1
     property real pitch: 3
     property bool playing: true
+    property bool active: playing
 
-    // источник текстуры — сосед эффекта с opacity 0, см. Wall
-    AnimatedImage { id: img; anchors.fill: fx; opacity: 0; source: Gifs.url(root.path); playing: root.playing }
+    // cache: false — QMovie иначе держит все декодированные кадры пользовательских гифок в RAM; без active источник пустой
+    AnimatedImage { id: img; anchors.fill: fx; opacity: 0; cache: false; source: root.active ? Gifs.url(root.path) : ""; playing: root.playing }
     ShaderEffect {
         id: fx
         anchors.fill: parent

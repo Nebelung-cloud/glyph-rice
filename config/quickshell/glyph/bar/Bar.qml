@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Bluetooth
@@ -72,7 +71,7 @@ PanelWindow {
                 y: root.vert ? 18 : (parent.height - height) / 2
                 width: 34
                 height: 34
-                Ring { anchors.fill: parent; n: 16; dot: 3 }
+                Ring { anchors.fill: parent; n: 16; dot: 3; animate: false }
                 Rectangle {
                     anchors.centerIn: parent
                     width: 9
@@ -91,20 +90,21 @@ PanelWindow {
                 spacing: 8
 
                 Repeater {
-                    model: root.count
+                    model: 10
 
                     Rectangle {
                         required property int index
                         readonly property int n: index + 1
-                        readonly property bool occ: (Hyprland.workspaces.values.find(w => w.id === n)?.toplevels.values.length ?? 0) > 0
+                        visible: index < root.count
+                        readonly property bool occ: visible && (Hyprland.workspaces.values.find(w => w.id === n)?.toplevels.values.length ?? 0) > 0
                         readonly property bool on: root.active === n
                         property real len: on ? 28 : 8
                         width: root.vert ? 8 : len
                         height: root.vert ? len : 8
                         radius: 4
                         color: on ? Theme.fg : occ ? Theme.grey : Theme.s3
-                        Behavior on len { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
-                        Behavior on color { ColorAnimation { duration: Theme.t } }
+                        Behavior on len { enabled: visible && Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Behavior on color { enabled: visible && Rules.moving; ColorAnimation { duration: Theme.t } }
                         MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: root.go(parent.n) }
                     }
                 }
@@ -195,21 +195,32 @@ PanelWindow {
     }
     readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC })
     Component { id: layoutC; Lb { text: Sys.layout; px: 10 } }
-    // кот RunCat: чем больше cpu, тем быстрее бежит (250 мс на кадр в простое, 50 на полной). cpu опрашивается, пока он в трее;
-    // Binding не в делегате — уничтоженный значение не возвращает. Серый как есть, в светлой теме на белом теряется — чёрный, как buds
+    // кот RunCat: 5-кадровая PNG-лента + sprite.frag (одна загрузка 91 KB текстуры, без декода QMovie/мипмапов и без MultiEffect в светлой теме)
     Component {
         id: catC
-        AnimatedImage {
+        Item {
+            id: catBox
             width: 44
             height: 26
-            source: "runcat.gif"
-            mipmap: true
-            speed: 1 + 4 * SysStats.cpu
-            layer.enabled: Theme.light
-            layer.effect: MultiEffect { brightness: -1 }
+            property int frame: 0
+            Timer {
+                running: root.visible && Rules.moving
+                interval: Math.max(50, Math.round(250 / (1 + 4 * SysStats.cpu)))
+                repeat: true
+                onTriggered: catBox.frame = (catBox.frame + 1) % 5
+            }
+            Image { id: catTex; anchors.fill: parent; opacity: 0; smooth: true; cache: true; source: "runcat.png" }
+            ShaderEffect {
+                anchors.fill: parent
+                readonly property var source: catTex
+                readonly property color tint: Theme.light ? Theme.fg : Theme.fade(Theme.fg, 0.78)
+                readonly property real frame: catBox.frame
+                readonly property real frames: 5
+                fragmentShader: Qt.resolvedUrl("../components/shaders/sprite.frag.qsb")
+            }
         }
     }
-    Binding { target: SysStats; property: "cat"; value: Theme.state.bar.includes("cat") }
+    Binding { target: SysStats; property: "cat"; value: Theme.state.bar.includes("cat") && Quickshell.screens.some(s => Theme.scr(s.name, "bar")) }
     // сеть: две дуги и точка, концы круглые, как у батареи; выключен — косая черта
     Component {
         id: wifiC
@@ -217,7 +228,6 @@ PanelWindow {
             id: wf
             width: 20
             height: 18
-            preferredRendererType: Shape.CurveRenderer
             readonly property color ink: root.wifi?.connected ? Theme.fg : Theme.grey
             ShapePath {
                 strokeColor: wf.ink; strokeWidth: 2.2; capStyle: ShapePath.RoundCap; fillColor: "transparent"
@@ -265,11 +275,10 @@ PanelWindow {
             spacing: 8
             readonly property bool ac: !UPower.onBattery
             readonly property bool charging: root.bat.state === UPowerDeviceState.Charging
-            // дыхание шагом 20 кадров/с, как шар в home/Back: анимация гнала бы бар на каждом vsync (120 Гц) все часы
-            // зарядки. Косинус с периодом 2,2 с — те же два InOutSine по 1,1 с
+            // дыхание 10 кадров/с вместо 20/120 Гц и только пока бар виден и включены анимации (Rules.moving)
             property real phase: 0
-            readonly property real pulse: charging ? 0.675 + 0.325 * Math.cos(phase * Math.PI / 1.1) : 1
-            Timer { running: batc.charging; interval: 50; repeat: true; onTriggered: batc.phase = (batc.phase + 0.05) % 2.2; onRunningChanged: batc.phase = 0 }
+            readonly property real pulse: charging && Rules.moving ? 0.675 + 0.325 * Math.cos(phase * Math.PI / 1.1) : 1
+            Timer { running: root.visible && batc.charging && Rules.moving; interval: 100; repeat: true; onTriggered: batc.phase = (batc.phase + 0.1) % 2.2; onRunningChanged: batc.phase = 0 }
             Icon { visible: batc.ac; text: "\u{F140B}"; font.pixelSize: 14 }
             Rectangle {
                 width: root.vert ? 14 : 26
@@ -334,7 +343,8 @@ PanelWindow {
     // Ушёл и с бара, и с карточки — гаснет ----
     property bool batHot: false
     property bool tickHot: false
-    readonly property bool powHot: batHot || tickHot || popHov.hovered
+    property bool popHovered: false
+    readonly property bool powHot: batHot || tickHot || popHovered
     readonly property bool batLow: UPower.onBattery && root.bat.percentage < 0.15
     // карточка встаёт по тому, на что навели (батарея или засечки): сбоку — низом к его низу, сверху — правым краем к его правому;
     // пока видна — не прыгает
@@ -346,7 +356,7 @@ PanelWindow {
     Timer { id: powOpenT; interval: 180; onTriggered: if (root.powHot) root.powOpen = true }
     Timer { id: powCloseT; interval: 300; onTriggered: if (!root.powHot) root.powOpen = false }
     function hm(sec) { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`; }
-    readonly property string batState: root.bat.state === UPowerDeviceState.Charging
+    readonly property string batState: !pop.visible ? "" : root.bat.state === UPowerDeviceState.Charging
         ? "charging" + (root.bat.timeToFull ? ` · full in ${hm(root.bat.timeToFull)}` : "")
         : !UPower.onBattery ? "on ac · full"
         : "on battery" + (root.bat.timeToEmpty ? ` · ${hm(root.bat.timeToEmpty)} left` : "")
@@ -356,13 +366,14 @@ PanelWindow {
         property real t: root.powOpen ? 1 : 0
         Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
         visible: t > 0
+        onVisibleChanged: if (!visible) root.popHovered = false
         // от внутреннего края пилюли бара с зазором 14; сбоку растёт вверх от popAt, сверху — вниз и влево
         anchor.item: pill
         anchor.rect: root.vert ? Qt.rect(pill.width + 14, root.popAt.y, 1, 1) : Qt.rect(root.popAt.x, pill.height + 14, 1, 1)
         anchor.edges: Edges.Top | Edges.Left
         anchor.gravity: root.vert ? Edges.Top | Edges.Right : Edges.Bottom | Edges.Left
         implicitWidth: Math.ceil(440 * Theme.s)
-        implicitHeight: Math.ceil(card.height * Theme.s)
+        implicitHeight: Math.ceil((popCard.item?.height ?? 320) * Theme.s)
         color: "transparent"
 
         GlassWall {
@@ -374,93 +385,97 @@ PanelWindow {
         }
 
         Stage {
-            Rectangle {
-                id: card
-                width: 440
-                height: body.height + 52
-                radius: Theme.corner(36)
-                color: popGlass.ready ? "transparent" : Theme.surf("bar", false)
-                border { width: popGlass.ready ? 0 : 1; color: Theme.rim("bar") }
-                Glass {
-                    wall: popGlass
-                    part: "bar"
-                    rad: card.radius
-                    rx: root.vert ? 92 : Math.max(14, root.popAt.x + 14 - card.width)
-                    ry: root.vert ? Math.max(14, root.popAt.y + 14 - card.height) : 92
-                    sw: root.screenW
-                    sh: root.screenH
-                }
-                opacity: pop.t
-                transform: Translate { x: root.vert ? -16 * (1 - pop.t) : 0; y: root.vert ? 0 : -16 * (1 - pop.t) }
-                HoverHandler { id: popHov }
-
-                Column {
-                    id: body
-                    x: 26
-                    y: 26
-                    width: parent.width - 52
-                    spacing: 18
-
-                    Row {
-                        spacing: 14
-                        Num { text: Math.round(root.bat.percentage * 100); font.pixelSize: 72 }
-                        Column {
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-                            Lb { text: "% battery"; color: Theme.fg }
-                            Lb { text: root.batState }
-                        }
+            Loader {
+                id: popCard
+                active: pop.visible
+                sourceComponent: Rectangle {
+                    id: card
+                    width: 440
+                    height: body.height + 52
+                    radius: Theme.corner(36)
+                    color: popGlass.ready ? "transparent" : Theme.surf("bar", false)
+                    border { width: popGlass.ready ? 0 : 1; color: Theme.rim("bar") }
+                    Glass {
+                        wall: popGlass
+                        part: "bar"
+                        rad: card.radius
+                        rx: root.vert ? 92 : Math.max(14, root.popAt.x + 14 - card.width)
+                        ry: root.vert ? Math.max(14, root.popAt.y + 14 - card.height) : 92
+                        sw: root.screenW
+                        sh: root.screenH
                     }
-                    Seg { width: parent.width; height: 6; n: 24; f: root.bat.percentage; on: root.batLow ? Theme.red : Theme.fg }
+                    opacity: pop.t
+                    transform: Translate { x: root.vert ? -16 * (1 - pop.t) : 0; y: root.vert ? 0 : -16 * (1 - pop.t) }
+                    HoverHandler { onHoveredChanged: root.popHovered = hovered }
 
-                    Lb { topPadding: 6; text: "power mode" }
-                    Row {
-                        spacing: (body.width - Rules.modeCount * 80) / Math.max(1, Rules.modeCount - 1)
-                        Repeater {
-                            model: Rules.modeCount
+                    Column {
+                        id: body
+                        x: 26
+                        y: 26
+                        width: parent.width - 52
+                        spacing: 18
+
+                        Row {
+                            spacing: 14
+                            Num { text: Math.round(root.bat.percentage * 100); font.pixelSize: 72 }
                             Column {
-                                id: mo
-                                required property int index
-                                readonly property bool on: Rules.mode === index
-                                spacing: 10
-                                Rectangle {
-                                    width: 80
-                                    height: 80
-                                    radius: 40
-                                    color: mo.on ? Theme.fg : moHov.hovered ? Theme.s3 : Theme.tile("bar")
-                                    Behavior on color { ColorAnimation { duration: Theme.t } }
-                                    // засечки: сколько горит — такая сила
-                                    Row {
-                                        anchors.centerIn: parent
-                                        spacing: 4
-                                        Repeater {
-                                            model: 4
-                                            Rectangle {
-                                                required property int index
-                                                anchors.bottom: parent.bottom
-                                                width: 5
-                                                height: 8 + index * 6
-                                                radius: 2.5
-                                                color: index <= mo.index ? (mo.on ? Theme.ink : Theme.fg) : (mo.on ? Theme.mute : Theme.s3)
-                                            }
-                                        }
-                                    }
-                                    HoverHandler {
-                                        id: moHov
-                                        cursorShape: Qt.PointingHandCursor
-                                        onHoveredChanged: if (hovered) root.powPeek = mo.index; else if (root.powPeek === mo.index) root.powPeek = -1
-                                    }
-                                    TapHandler { onTapped: Rules.setMode(mo.index) }
-                                }
-                                Lb { anchors.horizontalCenter: parent.horizontalCenter; text: mo.index === 3 ? "max" : Rules.modes[mo.index].name; color: mo.on ? Theme.fg : Theme.grey }
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+                                Lb { text: "% battery"; color: Theme.fg }
+                                Lb { text: root.batState }
                             }
                         }
-                    }
-                    Lb {
-                        readonly property int i: root.powPeek >= 0 ? root.powPeek : Rules.mode
-                        width: parent.width
-                        elide: Text.ElideRight
-                        text: `${Rules.modes[i].what} · ${i === 0 ? Rules.rates[0] : Rules.refreshHz} hz`
+                        Seg { width: parent.width; height: 6; n: 24; f: root.bat.percentage; on: root.batLow ? Theme.red : Theme.fg }
+
+                        Lb { topPadding: 6; text: "power mode" }
+                        Row {
+                            spacing: (body.width - Rules.modeCount * 80) / Math.max(1, Rules.modeCount - 1)
+                            Repeater {
+                                model: Rules.modeCount
+                                Column {
+                                    id: mo
+                                    required property int index
+                                    readonly property bool on: Rules.mode === index
+                                    spacing: 10
+                                    Rectangle {
+                                        width: 80
+                                        height: 80
+                                        radius: 40
+                                        color: mo.on ? Theme.fg : moHov.hovered ? Theme.s3 : Theme.tile("bar")
+                                        Behavior on color { ColorAnimation { duration: Theme.t } }
+                                        // засечки: сколько горит — такая сила
+                                        Row {
+                                            anchors.centerIn: parent
+                                            spacing: 4
+                                            Repeater {
+                                                model: 4
+                                                Rectangle {
+                                                    required property int index
+                                                    anchors.bottom: parent.bottom
+                                                    width: 5
+                                                    height: 8 + index * 6
+                                                    radius: 2.5
+                                                    color: index <= mo.index ? (mo.on ? Theme.ink : Theme.fg) : (mo.on ? Theme.mute : Theme.s3)
+                                                }
+                                            }
+                                        }
+                                        HoverHandler {
+                                            id: moHov
+                                            cursorShape: Qt.PointingHandCursor
+                                            onHoveredChanged: if (hovered) root.powPeek = mo.index; else if (root.powPeek === mo.index) root.powPeek = -1
+                                        }
+                                        TapHandler { onTapped: Rules.setMode(mo.index) }
+                                    }
+                                    Lb { anchors.horizontalCenter: parent.horizontalCenter; text: mo.index === 3 ? "max" : Rules.modes[mo.index].name; color: mo.on ? Theme.fg : Theme.grey }
+                                }
+                            }
+                        }
+                        Lb {
+                            readonly property int i: root.powPeek >= 0 ? root.powPeek : Rules.mode
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: `${Rules.modes[i].what} · ${i === 0 ? Rules.rates[0] : Rules.refreshHz} hz`
+                        }
                     }
                 }
             }
