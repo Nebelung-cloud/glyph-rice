@@ -14,7 +14,7 @@ PACMAN=(
     base-devel git curl jq python python-gobject
     # сессия
     hyprland hypridle hyprsunset hyprpicker xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
-    sddm quickshell polkit-gnome gnome-keyring geoclue upower xdg-user-dirs
+    sddm quickshell polkit-gnome gnome-keyring upower xdg-user-dirs
     # звук, сеть, bluetooth
     pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager bluez bluez-utils blueman power-profiles-daemon
     # утилиты, которые зовут бинды и шелл
@@ -80,8 +80,9 @@ packages() {
     say "pacman"
     # модули pulseaudio требуют его самого — pacman не дал бы заменить его на pipewire-pulse.
     # Списком, не grep '^pulseaudio-': pulseaudio-alsa и pulseaudio-qt с pipewire живут
-    local pa; pa=$(pacman -Qq pulseaudio-{bluetooth,jack,lirc,rtp,zeroconf,equalizer,equalizer-ladspa} 2>/dev/null || true)
-    [ -z "$pa" ] || sudo pacman -R $pa
+    local pa=()
+    mapfile -t pa < <(pacman -Qq pulseaudio-{bluetooth,jack,lirc,rtp,zeroconf,equalizer,equalizer-ladspa} 2>/dev/null || true)
+    [ ${#pa[@]} -eq 0 ] || sudo pacman -R "${pa[@]}"
     pacman -Q pulseaudio &>/dev/null && say "pacman will ask \"Remove pulseaudio?\": answer y, pipewire-pulse replaces it"
     # без --noconfirm: на конфликте (pulseaudio → pipewire-pulse) он ответил бы «нет» и уронил установку
     sudo pacman -Syu --needed "${PACMAN[@]}"
@@ -130,10 +131,11 @@ links() {
         echo "  $dst"
     done
     # rules.json и kitty.conf шелл создаст сам; rice поднимет glyph и соберёт тему папок
-    mkdir -p "$HOME/.config/demonshot" "${XDG_STATE_HOME:-$HOME/.local/state}/rice"
-    echo glyph > "${XDG_STATE_HOME:-$HOME/.local/state}/rice/shell"
+    local state="${XDG_STATE_HOME:-$HOME/.local/state}/rice"
+    mkdir -p "$HOME/.config/demonshot" "$state"
+    [ -s "$state/shell" ] || echo glyph > "$state/shell"
     mkdir -p "$HOME/Pictures/Wallpapers" # пикер обоев (Super+Shift+W) смотрит сюда
-    fc-cache -f >/dev/null
+    fc-cache "$HOME/.local/share/fonts/glyph" >/dev/null
     command -v gsettings >/dev/null || return 0 # --links на системе без GNOME-схем
     # тёмный режим для Zen, Electron и libadwaita (через портал) и тёмная gtk3-база под наш gtk.css
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark

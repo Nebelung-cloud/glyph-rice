@@ -5,6 +5,8 @@
 # ~/.config/starship.toml ссылается сюда, пока жив glyph (rice).
 
 add_newline = false
+command_timeout = 200
+scan_timeout = 15
 continuation_prompt = "[○](bright-black) "
 
 format = """$nix_shell$container($hostname$username$localip[·](bright-black) )$shlvl$directory$jobs$sudo$status$character"""
@@ -125,7 +127,7 @@ diverged = " ↑${ahead_count}↓${behind_count}"
 format = "([$conflicted](red)[$staged](bright-white)[$modified$renamed$deleted$untracked](white)[$stashed](bright-black)[$ahead_behind](bright-white))"
 
 [git_metrics]
-disabled = false
+disabled = true
 added_style = "white"
 deleted_style = "bright-black"
 ignore_submodules = true
@@ -184,6 +186,7 @@ style = "white"
 format = "[$duration]($style) [·](bright-black) "
 
 [battery]
+disabled = true
 full_symbol = ""
 charging_symbol = "↑"
 discharging_symbol = "↓"

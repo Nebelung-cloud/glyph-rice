@@ -3,6 +3,7 @@
 
 import json
 import re
+import shutil
 import subprocess
 from gettext import gettext as _
 from pathlib import Path
@@ -33,8 +34,11 @@ NON_ALPHANUM_PATTERN_START = re.compile(r"^[^\w\d]+")
 ALPHANUM_PATTERN = re.compile(r"[\w\d]+")
 
 
+REMOTE_BIN = "kitten" if shutil.which("kitten") else "kitty"
+
+
 def call_remote_control(args: list[str]) -> None:
-    subprocess.run(["kitty", "@", *args], capture_output=True)
+    subprocess.run([REMOTE_BIN, "@", *args], capture_output=True)
 
 
 def reindex(
@@ -69,6 +73,7 @@ class Search(Handler):
         self.line_edit.add_text(last_search)
         self.text_marked = bool(last_search)
         self.mode = cached_values.get("mode", "text")
+        self._last_mark: tuple[str, str] | None = None
         self.update_prompt()
         self.mark()
 
@@ -97,9 +102,10 @@ class Search(Handler):
                 for l in self.error.split("\n"):
                     self.print(l)
 
-    def refresh(self) -> None:
+    def refresh(self, remark: bool = True) -> None:
         self.draw_screen()
-        self.mark()
+        if remark:
+            self.mark()
 
     def switch_mode(self) -> None:
         if self.mode == "regex":
@@ -134,7 +140,7 @@ class Search(Handler):
             ]
         ):
             self.text_marked = False
-            self.refresh()
+            self.refresh(remark=False)
 
         if self.line_edit.on_key(key_event):
             self.refresh()
@@ -145,10 +151,10 @@ class Search(Handler):
             self.refresh()
         elif key_event.matches("ctrl+a"):
             self.line_edit.home()
-            self.refresh()
+            self.refresh(remark=False)
         elif key_event.matches("ctrl+e"):
             self.line_edit.end()
-            self.refresh()
+            self.refresh(remark=False)
         elif key_event.matches("ctrl+backspace") or key_event.matches("ctrl+w"):
             before, _ = self.line_edit.split_at_cursor()
 
@@ -175,7 +181,7 @@ class Search(Handler):
             except ValueError:
                 space = 0
             self.line_edit.left(len(before) - space)
-            self.refresh()
+            self.refresh(remark=False)
         elif key_event.matches("ctrl+right") or key_event.matches("ctrl+f"):
             _, after = self.line_edit.split_at_cursor()
             try:
@@ -188,7 +194,7 @@ class Search(Handler):
             except ValueError:
                 space = len(after)
             self.line_edit.right(space)
-            self.refresh()
+            self.refresh(remark=False)
         elif key_event.matches("alt+backspace") or key_event.matches("alt+w"):
             before, _ = self.line_edit.split_at_cursor()
 
@@ -219,18 +225,18 @@ class Search(Handler):
                 start = -1
             else:
                 self.line_edit.left(len(before) - start)
-                self.refresh()
+                self.refresh(remark=False)
                 return
 
             try:
                 start, _ = reindex(before, NON_ALPHANUM_PATTERN, right=True)
             except ValueError:
                 self.line_edit.left(len(before))
-                self.refresh()
+                self.refresh(remark=False)
                 return
 
             self.line_edit.left(len(before) - (start + 1))
-            self.refresh()
+            self.refresh(remark=False)
         elif key_event.matches("alt+right") or key_event.matches("alt+f"):
             _, after = self.line_edit.split_at_cursor()
 
@@ -240,18 +246,18 @@ class Search(Handler):
                 end = 0
             else:
                 self.line_edit.right(end)
-                self.refresh()
+                self.refresh(remark=False)
                 return
 
             try:
                 _, end = reindex(after, NON_ALPHANUM_PATTERN)
             except ValueError:
                 self.line_edit.right(len(after))
-                self.refresh()
+                self.refresh(remark=False)
                 return
 
             self.line_edit.right(end - 1)
-            self.refresh()
+            self.refresh(remark=False)
         elif key_event.matches("tab"):
             self.switch_mode()
             self.refresh()
@@ -273,7 +279,7 @@ class Search(Handler):
         self.quit(1)
 
     def on_resize(self, screen_size: ScreenSize) -> None:
-        self.refresh()
+        self.refresh(remark=False)
 
     def match_args(self) -> list[str]:
         return [f"--match=id:{window_id}" for window_id in self.window_ids]
@@ -282,6 +288,10 @@ class Search(Handler):
         if not self.window_ids:
             return
         text = self.line_edit.current_input
+        key = (text, self.mode)
+        if key == self._last_mark:
+            return
+        self._last_mark = key
         if text:
             match_case = "i" if text.islower() else ""
             match_type = match_case + self.mode
@@ -296,6 +306,7 @@ class Search(Handler):
             self.remove_mark()
 
     def remove_mark(self) -> None:
+        self._last_mark = None
         for match_arg in self.match_args():
             call_remote_control(["remove-marker", match_arg])
 
@@ -320,7 +331,7 @@ def main(args: list[str]) -> None:
     window_id = int(args[1])
     window_ids = [window_id]
     if len(args) > 2 and args[2] == "--all-windows":
-        ls_output = run(["kitty", "@", "ls"], stdout=PIPE)
+        ls_output = run([REMOTE_BIN, "@", "ls"], stdout=PIPE)
         ls_json = json.loads(ls_output.stdout.decode())
         current_tab = None
         for os_window in ls_json:
