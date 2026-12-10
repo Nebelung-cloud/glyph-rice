@@ -30,7 +30,7 @@ ShellRoot {
         unloadDelay: 15000
         property var peekTarget: null
         function peek(targetScreen) {
-            unloadT.stop();
+            cancelUnload();
             if (item) { item.peek(targetScreen); return; }
             peekTarget = targetScreen;
             pending = "peek";
@@ -198,6 +198,7 @@ ShellRoot {
         readonly property var item: loader.item
         readonly property bool visible: !!loader.item?.visible
 
+        function cancelUnload() { unloadT.stop(); }
         function open() {
             unloadT.stop();
             if (loader.item) { loader.item.open(); return; }
