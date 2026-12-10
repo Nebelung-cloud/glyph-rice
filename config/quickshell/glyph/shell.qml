@@ -72,23 +72,22 @@ ShellRoot {
     // движение, ночник и hypridle; сверху Theme.apply — свои цвета рамок, скругление и kitty. Его же зовём при смене темы
     Component.onCompleted: {
         termGlass = Theme.isGlass("term");
-        hypr();
-        if (Theme.state.paint) Theme.apps(); // rice start ставит ссылки на term/ — цвет надо вернуть
-        Rules.night();
+        hypr(true);
+        if (Theme.state.paint) Theme.apps(true); // rice start ставит ссылки на term/ — цвет надо вернуть
+        Rules.night(true);
         Rules.idle();
     }
     // то, что живёт в конфиге hypr. Он перечитывает его сам: сохранили любой файл hypr (ссылки живые — и git pull, и смена
     // ветки), hyprctl reload — и возвращает умолчания variables.lua: рамки demonshot, монитор, ввод, анимации. Накладываем
-    // своё заново. hyprctl eval configreloaded не шлёт — петли нет. Ночник и hypridle — свои процессы, reload их не трогает
-    function hypr() {
+    // своё заново одним батченым hyprctl eval. Ночник и hypridle — свои процессы, reload их не трогает
+    function hypr(boot) {
         Rules.monitor();
-        Rules.input();
-        Rules.motion();
-        Theme.apply();
+        Theme.hypr([Rules.inputLua(), Rules.motionLua(), Theme.hyprLua()].join("\n"));
+        Theme.applyKitty(!!boot);
     }
     Connections {
         target: Hyprland
-        function onRawEvent(e) { if (e.name === "configreloaded") shell.hypr(); }
+        function onRawEvent(e) { if (e.name === "configreloaded") shell.hypr(false); }
     }
     // подключили экран — его масштаб и герцы из prefs → display (Rules.store.outs)
     Connections {
@@ -102,15 +101,17 @@ ShellRoot {
     // сменились тема или цвет (style, новые обои) — окна, kitty, gtk и qt. Через 300 мс: тона новых обоев приходят не сразу,
     // а gtk не стоит дёргать дважды
     Timer { id: paint; interval: 300; onTriggered: { Theme.apply(); Theme.apps(); } }
-    // тона обоев (Theme.pick) — здесь, не в Theme: его грузит и лок, ему хватает готовых из glyph.json. Пусто — копия обоев не
-    // загрузилась (серые дают 16 цветов): старые тона остаются. Новые обои — с первого тона
+    // тона обоев (Theme.pick) — здесь, не в Theme: его грузит и лок, ему хватает готовых из glyph.json.
+    // Запускаем только когда обои реально сменились (tonesWall !== Theme.wall), а не на каждом старте шелла
+    readonly property bool needQuantize: !!Theme.wall && (Theme.state.tonesWall !== Theme.wall || !Theme.state.tones.length)
     ColorQuantizer {
-        source: Theme.url(Theme.wallSrc(Theme.wall))
+        source: shell.needQuantize ? Theme.url(Theme.wallSrc(Theme.wall)) : ""
         depth: 4
         rescaleSize: 64
         onColorsChanged: {
-            if (!colors.length) return;
+            if (!colors.length || !shell.needQuantize) return;
             const t = Theme.pick(colors);
+            Theme.state.tonesWall = Theme.wall;
             if (t.join() === Theme.state.tones.join()) return;
             Theme.state.tones = t;
             Theme.state.paintAt = 0;
@@ -119,14 +120,14 @@ ShellRoot {
     property bool termGlass: false
     Connections {
         target: Theme.state
-        function onRoundingChanged() { Theme.apply(); }
+        function onRoundingChanged() { Theme.applyHypr(); }
         function onGlassChanged() {
             const on = Theme.isGlass("term");
             if (on === shell.termGlass) return;
             shell.termGlass = on;
             Theme.apply();
         }
-        function onGlassAlphaChanged() { if (Theme.isGlass("term")) Theme.apply(); }
+        function onGlassAlphaChanged() { if (Theme.isGlass("term")) Theme.applyKitty(); }
         function onNotifyCapsLockChanged() { if (Theme.state.notifyCapsLock) Sys.refreshKeyboard(); }
         function onNotifyNumLockChanged() { if (Theme.state.notifyNumLock) Sys.refreshKeyboard(); }
     }
@@ -134,8 +135,8 @@ ShellRoot {
     // Игровой — то же и ещё анимации
     Connections {
         target: Rules.store
-        function onUltraChanged() { Theme.apply(); }
-        function onGameChanged() { Rules.motion(); Theme.apply(); }
+        function onUltraChanged() { Theme.applyHypr(); }
+        function onGameChanged() { Theme.hypr([Rules.motionLua(), Theme.hyprLua()].join("\n")); }
     }
 
     // тап Super — лаунчер на отпускании; любой Super+<key> по пути шлёт interrupt, и лаунчер не открывается

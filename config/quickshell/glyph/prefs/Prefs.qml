@@ -942,6 +942,7 @@ PanelWindow {
             id: tint
             k: 4
             searchAliases: "цвета стиль"
+            readonly property var styleList: root.visible && (tint.visible || search.open) ? Theme.buildStyles() : []
             searchItems: {
                 const items = [
                     ["Color source", colorSource, "nothing wallpaper palette material you цвет палитра"],
@@ -950,7 +951,7 @@ PanelWindow {
                         && ["Color variant", () => variants.itemAt(0)?.forceActiveFocus(), "material you вариант"]
                 ];
                 const isPalette = Theme.state.paint === "scheme";
-                Theme.styles.slice(1, -1).forEach((block, index) => {
+                tint.styleList.slice(1, -1).forEach((block, index) => {
                     block.items.forEach((item, i) => {
                         items.push([item.name, () => {
                             const swatches = isPalette ? paletteGroups.itemAt(index)?.swatches
@@ -966,7 +967,7 @@ PanelWindow {
             readonly property string src: Theme.state.paint === "scheme" ? (Theme.pal.group === "more" ? "" : Theme.pal.group + " ") + Theme.pal.name
                 : Theme.state.paint === "wall" && Theme.tones.length ? `wallpaper · ${Theme.pal.name}` : "nothing"
             caption: `style · ${src} · ${Theme.light ? "light" : "dark"}` + (hot && !hot.item.now ? `   →   ${hot.item.name} · ↵ sets it` : "")
-            function block(h) { return Theme.styles.find(b => b.head === h)?.items ?? []; }
+            function block(h) { return styleList.find(b => b.head === h)?.items ?? []; }
             function peek(sw) {
                 if (sw.peek) hot = sw;
                 else if (hot === sw) hot = null;
@@ -1054,12 +1055,12 @@ PanelWindow {
                         spacing: 40
                         Repeater {
                             id: paletteGroups
-                            model: Theme.state.paint === "scheme" ? Theme.styles.length - 2 : 0
+                            model: Theme.state.paint === "scheme" ? Math.max(0, tint.styleList.length - 2) : 0
                             Column {
                                 id: sb
                                 property alias swatches: paletteSwatches
                                 required property int index
-                                readonly property var block: Theme.styles[index + 1] ?? ({ head: "", items: [] })
+                                readonly property var block: tint.styleList[index + 1] ?? ({ head: "", items: [] })
                                 spacing: 6
                                 Lb { text: sb.block.head }
                                 Row {

@@ -29,7 +29,11 @@ PanelWindow {
     // друга. Не в делегате: уничтоженный Binding значение не возвращает — убрал виджет, а cava работала бы вечно.
     // ponytail: cava — если стоит в списке, даже не влезшей в 3 × 3
     readonly property var homes: Quickshell.screens.filter(s => Theme.scr(s.name, "home") && idle(s))
-    Binding { target: SysStats; property: "detailed"; value: root.homes.length > 0 || Sys.deckOpen }
+    Binding { target: SysStats; property: "home"; value: root.homes.length > 0 }
+    Binding { target: SysStats; property: "homeGpu"; value: root.homes.some(s => { const w = Theme.scr(s.name, "widgets"); return w.includes("gpu") || w.includes("system"); }) }
+    Binding { target: SysStats; property: "homeDisk"; value: root.homes.some(s => { const w = Theme.scr(s.name, "widgets"); return w.includes("disk") || w.includes("system"); }) }
+    Binding { target: SysStats; property: "detailed"; value: Sys.deckOpen }
+    Binding { target: Media; property: "homeTracking"; value: root.homes.some(s => Theme.scr(s.name, "widgets").includes("player")) }
     Binding { target: Cava; property: "active"; value: root.homes.some(s => Theme.scr(s.name, "widgets").includes("cava")) }
 
     SystemClock { id: clock; precision: SystemClock.Minutes }

@@ -75,7 +75,7 @@ PanelWindow {
     readonly property var blocks: {
         const q = query.trim().toLowerCase();
         let b;
-        if (mode === 1) b = Theme.styles.map(x => ({ head: x.head, items: filter(x.items.map(it => Object.assign({ extra: "", keep: true }, it)), q) })).filter(x => x.items.length);
+        if (mode === 1) b = (root.visible ? Theme.buildStyles() : []).map(x => ({ head: x.head, items: filter(x.items.map(it => Object.assign({ extra: "", keep: true }, it)), q) })).filter(x => x.items.length);
         else if (mode === 3) b = [];
         else if (mode === 2) b = [{ head: "tray", sub: String(tray.length), items: filter(tray, q) }];
         else if (q) {

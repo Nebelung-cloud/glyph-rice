@@ -70,8 +70,8 @@ WlSessionLockSurface {
 
         Item {
             opacity: root.ph(0, 0.6)
-            Orb { visible: Theme.state.orb; x: stage.width - 720; y: stage.height - 580 }
-            Wall { width: stage.width; height: stage.height; path: Theme.wallSrc(Theme.scr(root.screen?.name, "wall")) }
+            Orb { visible: Theme.state.orb && !wall.opaque; x: stage.width - 720; y: stage.height - 580 }
+            Wall { id: wall; width: stage.width; height: stage.height; path: Theme.wallSrc(Theme.scr(root.screen?.name, "wall")) }
         }
 
         Lb {
@@ -111,16 +111,16 @@ WlSessionLockSurface {
             Lb { anchors.verticalCenter: parent.verticalCenter; text: root.layout }
             Icon { anchors.verticalCenter: parent.verticalCenter; text: Networking.wifiEnabled ? "\u{F05A9}" : "\u{F05AA}"; font.pixelSize: 17 }
             Rectangle {
-                visible: root.bat.isLaptopBattery
+                visible: root.bat?.isLaptopBattery ?? false
                 anchors.verticalCenter: parent.verticalCenter
                 width: 27
                 height: 13
                 radius: 7
                 color: "transparent"
                 border { width: 1.5; color: Theme.grey }
-                Rectangle { x: 3; y: 3; width: (parent.width - 6) * root.bat.percentage; height: parent.height - 6; radius: 4; color: Theme.fg }
+                Rectangle { x: 3; y: 3; width: (parent.width - 6) * (root.bat?.percentage ?? 0); height: parent.height - 6; radius: 4; color: Theme.fg }
             }
-            Lb { visible: root.bat.isLaptopBattery; anchors.verticalCenter: parent.verticalCenter; text: Math.round(root.bat.percentage * 100) }
+            Lb { visible: root.bat?.isLaptopBattery ?? false; anchors.verticalCenter: parent.verticalCenter; text: Math.round((root.bat?.percentage ?? 0) * 100) }
         }
         Row {
             visible: Theme.state.unread > 0
@@ -144,7 +144,7 @@ WlSessionLockSurface {
                 transform: Translate { y: 24 * (1 - root.ph(0.3, 0.7)) }
                 Ring { anchors.fill: parent; n: 32; f: root.t > 0.35 ? 1 : 0 } // загорается и гаснет волной по кругу
                 // ~/.face точками, как обложки; нет файла — градиент Art
-                Art { anchors { fill: parent; margins: 18 } url: `file://${Quickshell.env("HOME")}/.face`; step: 3 }
+                Art { anchors { fill: parent; margins: 18 } url: Theme.url(Quickshell.env("HOME") + "/.face"); step: 3 }
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter

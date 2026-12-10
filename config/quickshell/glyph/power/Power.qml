@@ -22,7 +22,7 @@ PanelWindow {
 
     function open() {
         sel = 2;
-        SysStats.sample(); // свежий аптайм
+        SysStats.sampleUptime(); // свежий аптайм
         visible = true;
     }
     function close() { visible = false; }

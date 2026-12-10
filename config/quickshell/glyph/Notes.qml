@@ -13,8 +13,15 @@ Singleton {
     property var sources: ({}) // в том числе отправители без .desktop, даже если история очищена
     signal arrived(var n)
 
+    readonly property int maxTracked: 50
     // прогресс долгих задач — hint value (notify-send -h int:value:64 …): нижняя полоса Glyph
-    readonly property var task: list.slice().reverse().find(n => n.hints?.value !== undefined && mode(source(n).key) === "all") ?? null
+    readonly property var task: {
+        for (let i = list.length - 1; i >= 0; i--) {
+            const n = list[i];
+            if (n.hints?.value !== undefined && mode(source(n).key) === "all") return n;
+        }
+        return null;
+    }
 
     function desktopApp(entry) {
         return { key: "desktop:" + entry.id, name: entry.name || entry.id, icon: entry.icon };
@@ -38,8 +45,14 @@ Singleton {
         if (!sources[app.key]) sources = Object.assign({}, sources, { [app.key]: app });
     }
     function rememberMuted() {
-        for (const [key, rule] of Object.entries(Theme.state.mutedNoteApps))
-            remember({ key, name: typeof rule === "string" ? rule : rule.name });
+        let next = null;
+        for (const [key, rule] of Object.entries(Theme.state.mutedNoteApps)) {
+            if (!sources[key]) {
+                if (!next) next = Object.assign({}, sources);
+                next[key] = { key, name: typeof rule === "string" ? rule : rule.name };
+            }
+        }
+        if (next) sources = next;
     }
     function mode(key) {
         const rule = Theme.state.mutedNoteApps[key];
@@ -53,7 +66,10 @@ Singleton {
         Theme.state.mutedNoteApps = apps;
     }
 
-    Component.onCompleted: rememberMuted()
+    Component.onCompleted: {
+        rememberMuted();
+        if (Theme.state.unread !== list.length) Theme.state.unread = list.length;
+    }
     Connections {
         target: Theme.state
         function onMutedNoteAppsChanged() {
@@ -68,7 +84,7 @@ Singleton {
     NotificationServer {
         id: server
         actionsSupported: true
-        imageSupported: true
+        imageSupported: false // n.image нигде не рисуется (везде appIcon); отключаем передачу сырых RGBA-битмапов по D-Bus
         keepOnReload: false
         onNotification: n => {
             const app = root.source(n);
@@ -77,6 +93,17 @@ Singleton {
             if (mode === "off") return;
             n.tracked = true;
             root.times = Object.assign({}, root.times, { [n.id]: Date.now() });
+            // ограничиваем историю, чтобы за долгий аптайм уведомления не копились бесконечно
+            if (root.list.length > root.maxTracked) {
+                let over = root.list.length - root.maxTracked;
+                for (const old of root.list.slice()) {
+                    if (over <= 0) break;
+                    if (old.id !== n.id && old.urgency !== NotificationUrgency.Critical) {
+                        old.dismiss();
+                        over--;
+                    }
+                }
+            }
             if (mode === "all" && (!Theme.state.dnd || n.urgency === NotificationUrgency.Critical)) root.arrived(n);
         }
     }
@@ -87,6 +114,19 @@ Singleton {
         return m < 1 ? "now" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h`;
     }
 
-    // счёт — в состояние: лок пишет «3 notifications»
-    onListChanged: if (Theme.state.unread !== list.length) Theme.state.unread = list.length
+    // счёт — в состояние: лок пишет «3 notifications»; заодно чистим times от ушедших уведомлений
+    onListChanged: {
+        if (Theme.state.unread !== list.length) Theme.state.unread = list.length;
+        if (!list.length) {
+            if (Object.keys(times).length) times = {};
+            return;
+        }
+        const live = new Set(list.map(n => String(n.id)));
+        const keys = Object.keys(times);
+        if (keys.length > live.size + 10) {
+            const pruned = {};
+            for (const k of keys) if (live.has(k)) pruned[k] = times[k];
+            times = pruned;
+        }
+    }
 }

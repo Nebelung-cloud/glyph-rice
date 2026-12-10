@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Networking
 import Quickshell.Services.Pipewire
 import Quickshell.Services.SystemTray
 import Quickshell.Wayland
@@ -101,23 +102,45 @@ Singleton {
     }
     readonly property string layout: kbd.slice(0, 2).toLowerCase() // "English (US)" → en
 
-    // ---- запись и авиарежим: их же включают бинды hypr, поэтому опрос. Ночник — общий с demonshot, в его rules.json
-    // ponytail: pgrep раз в 3 с; станет заметно — следить за процессами через systemd-run --scope ----
+    // ---- сеть: подключённый Wi-Fi (общий для Quick и Vpn, чтобы Quick не пришлось держать загруженным ради Vpn) ----
+    readonly property var wifiDev: Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null
+    readonly property var wifiNet: wifiDev?.networks?.values?.find(n => n.connected) ?? null
+
+    // ---- запись и авиарежим: без вечного 3с polling в простое.
+    // Запись: опрашиваем pgrep -x только пока rec === true + проверяем при открытии Quick и по маркеру $XDG_RUNTIME_DIR/glyph-rec
+    // (его трогают toggleRec, Shot и бинд functions.lua). Авиарежим: при старте один раз, при открытии Quick и смене радиомодулей ----
     property bool rec: false
     readonly property bool night: Rules.store.night
     property bool air: false
-    Process {
-        id: poll
-        command: ["sh", "-c", "pgrep -f '^gpu-screen-recorder' >/dev/null && echo rec; "
-                            + "rfkill -rno SOFT | grep -qv '^blocked' || echo air"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                root.rec = text.includes("rec");
-                root.air = text.includes("air");
-            }
-        }
+    readonly property string recMarker: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/glyph-rec"
+    function refreshRec() { if (!recPoll.running) recPoll.running = true; }
+    function refreshAir() { if (!airPoll.running) airPoll.running = true; }
+    function refreshStatus() { refreshRec(); refreshAir(); }
+    FileView {
+        path: root.recMarker
+        preload: false
+        watchChanges: true
+        printErrors: false
+        onFileChanged: root.refreshRec()
     }
-    Timer { running: true; repeat: true; interval: 3000; triggeredOnStart: true; onTriggered: poll.running = true }
+    Process {
+        id: recPoll
+        running: true
+        command: ["pgrep", "-x", "gpu-screen-recorder"]
+        onExited: code => root.rec = code === 0
+    }
+    Timer { running: root.rec; repeat: true; interval: 2000; onTriggered: root.refreshRec() }
+    Process {
+        id: airPoll
+        running: true
+        command: ["sh", "-c", "rfkill -rno SOFT 2>/dev/null | awk 'NF{a=1; if($1!=\"blocked\") u=1} END{if(a && !u) print \"air\"}'"]
+        stdout: StdioCollector { onStreamFinished: root.air = text.includes("air") }
+    }
+    Timer { id: airCheckT; interval: 400; onTriggered: root.refreshAir() }
+    Connections {
+        target: Networking
+        function onWifiEnabledChanged() { airCheckT.restart(); }
+    }
 
     function sh(c) { Quickshell.execDetached(["sh", "-c", c]); }
     // настройки записи из Theme.state (quick/Rec) → флаги gpu-screen-recorder; их же берёт скриншотилка
@@ -127,25 +150,41 @@ Singleton {
         const a = ["", "default_output", "default_input", "default_output|default_input"][st.recAudio];
         return `-f ${st.recFps} -q ${["medium", "high", "very_high", "ultra"][st.recQuality]} -cursor ${st.recCursor ? "yes" : "no"}` + (a ? ` -a "${a}"` : "");
     }
-    // второй раз — стоп. Область — slurp; отменили выбор — gsr не стартует, rec поправит опрос
+    // второй раз — стоп. Область — slurp; отменили выбор — gsr не стартует, rec поправит recPoll
     function toggleRec() {
         const w = Theme.state.recArea ? `-w region -region "$(slurp -f %wx%h+%x+%y)"` : `-w ${Hyprland.focusedMonitor?.name ?? "screen"}`;
-        sh(`pkill -INT -f '^gpu-screen-recorder' || exec gpu-screen-recorder ${w} ${recArgs()} -o "$(xdg-user-dir VIDEOS)/rec-$(date +%F_%H-%M-%S).mp4"`);
+        const m = recMarker;
+        sh(`d="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$d"; `
+            + `if pkill -INT -x gpu-screen-recorder; then : > "${m}"; exit; fi; `
+            + `command -v gpu-screen-recorder >/dev/null || { notify-send -a Glyph "Recording" "gpu-screen-recorder not installed"; exit 1; }; `
+            + `gpu-screen-recorder ${w} ${recArgs()} -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & : > "${m}"; wait; : > "${m}"`);
         rec = !rec;
+        recSyncT.restart();
     }
+    Timer { id: recSyncT; interval: 600; onTriggered: root.refreshRec() }
     function toggleNight() { Rules.store.night = !night; Rules.night(); }
-    function toggleAir() { Quickshell.execDetached(["rfkill", air ? "unblock" : "block", "all"]); air = !air; }
+    function toggleAir() { Quickshell.execDetached(["rfkill", air ? "unblock" : "block", "all"]); air = !air; airCheckT.restart(); }
     function toggleMic() { if (mic?.audio) mic.audio.muted = !mic.audio.muted; }
 
     // ---- наушники Nothing / CMF: шумодав и заряд через ./ear (их RFCOMM-протокол). Спрашиваем при открытии быстрых настроек.
-    // ponytail: узнаём по имени, как Gadgetbridge; не Nothing — ear не ответит, ear останется null ----
+    // не Nothing с похожим именем (Samsung Buds Pro и т.п.) отсекаются по exit code 2 (SDP) и лимиту попыток ----
     readonly property var buds: Bluetooth.devices.values.find(d => d.connected && /^(nothing|cmf|ear)\b|^(buds|neckband) pro$/i.test(d.deviceName || d.name)) ?? null
     property var ear: null // {mode?, l, r, case?} или {mode?, bat} у полноразмерных и шейных
     readonly property var earBat: ["bat", "l", "r", "case"].filter(k => ear?.[k] !== undefined)
-    onBudsChanged: { ear = null; earNext = null; }
-    // сразу после подключения канал ещё не готов — спрашивать раз в 2 с, пока не ответят. ponytail: не Nothing с похожим
-    // именем так и будет опрашиваться, пока подключено
-    Timer { interval: 2000; repeat: true; running: !!root.buds && !root.ear; onTriggered: root.earRun([]) }
+    property var earIgnore: ({})
+    property int earTries: 0
+    onBudsChanged: { ear = null; earNext = null; earTries = 0; earRetry.interval = 2000; }
+    Timer {
+        id: earRetry
+        interval: 2000
+        repeat: true
+        running: !!root.buds && !root.ear && !root.earIgnore[root.buds.address] && root.earTries < 5
+        onTriggered: {
+            root.earTries++;
+            interval = Math.min(8000, 2000 * root.earTries);
+            root.earRun([]);
+        }
+    }
     // режимы по модели — как в BudsLink (deviceConfigs). Кого нет в списке — полный набор: у остальных Ear, CMF, Headphone он такой
     readonly property var ancModes: {
         const n = buds?.deviceName || buds?.name || "";
@@ -158,7 +197,7 @@ Singleton {
     }
     property var earNext: null
     function earRun(a) {
-        if (!buds) return;
+        if (!buds || earIgnore[buds.address]) return;
         const c = [Quickshell.shellPath("ear"), buds.address, ...a];
         if (earP.running) earNext = c;
         else { earP.command = c; earP.running = true; }
@@ -169,13 +208,19 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 if (earP.command[1] !== root.buds?.address) return;
-                try { root.ear = JSON.parse(text); } catch (e) { root.ear = null; }
+                if (!text.trim()) return;
+                try {
+                    root.ear = JSON.parse(text);
+                    root.earTries = 0;
+                } catch (e) {}
             }
         }
-        onExited: {
+        onExited: code => {
+            const addr = earP.command[1];
+            if (code === 2 && addr) root.earIgnore = Object.assign({}, root.earIgnore, { [addr]: true });
             const next = root.earNext;
             root.earNext = null;
-            if (next && next[1] === root.buds?.address) exec(next);
+            if (next && next[1] === root.buds?.address && !root.earIgnore[next[1]]) exec(next);
         }
     }
 
@@ -189,22 +234,28 @@ Singleton {
     Timer { id: btKeep; interval: 500; running: true; onTriggered: if (Bluetooth.defaultAdapter?.enabled && !btResumeT.running) root.btResume = root.btOn }
     Connections {
         target: Bluetooth.defaultAdapter
-        function onEnabledChanged() { if (Bluetooth.defaultAdapter.enabled) btResumeT.restart(); else { btKeep.stop(); btResumeT.stop(); } }
+        function onEnabledChanged() {
+            airCheckT.restart();
+            if (Bluetooth.defaultAdapter?.enabled) btResumeT.restart();
+            else { btKeep.stop(); btResumeT.stop(); }
+        }
     }
     // адаптеру нужно время после включения
     Timer { id: btResumeT; interval: 1500; onTriggered: { for (const d of Bluetooth.devices.values) if (root.btResume.includes(d.address) && !d.connected) d.connect(); } }
 
-    // ---- кофеин: не спать. Ингибитору нужно живое окно — невидимое 0×0, как в demonshot ----
+    // ---- кофеин: не спать. Создаём окно и QSGRenderThread только пока caffeine включён ----
     property bool caffeine: false
-    IdleInhibitor {
-        enabled: root.caffeine
-        window: PanelWindow {
-            implicitWidth: 0
-            implicitHeight: 0
+    LazyLoader {
+        active: root.caffeine
+        component: PanelWindow {
+            id: cafWin
+            implicitWidth: 1
+            implicitHeight: 1
             color: "transparent"
             exclusionMode: ExclusionMode.Ignore
             WlrLayershell.namespace: "glyph-caffeine"
             mask: Region {}
+            IdleInhibitor { enabled: root.caffeine; window: cafWin }
         }
     }
 

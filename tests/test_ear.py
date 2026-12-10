@@ -58,6 +58,22 @@ class EarTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "closed"):
             self.invoke([b""])
 
+    def test_resync_garbage_between_frames(self):
+        data = b"\x00\xff" + frame(0x4007, bytes([1, 6, 64])) + b"\x12\x34" + frame(0x401E, bytes([1, 5, 0]))
+        self.assertEqual(self.invoke([data]), {"bat": 64, "mode": 5})
+
+    def test_non_nothing_device_exits_with_code_2(self):
+        rfcomm, sdp = MagicMock(), MagicMock()
+        rfcomm.__enter__.return_value = rfcomm
+        sdp.__enter__.return_value = sdp
+        sdp.recv.return_value = b"\x00\x00"
+        with patch("socket.socket", side_effect=[rfcomm, sdp]), \
+                patch("sys.argv", [str(HELPER), "00:11:22:33:44:55"]), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                runpy.run_path(str(HELPER), run_name="__main__")
+        self.assertEqual(ctx.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

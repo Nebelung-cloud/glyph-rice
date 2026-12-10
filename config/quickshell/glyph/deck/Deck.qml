@@ -21,9 +21,10 @@ Scope {
     readonly property real panelW: ids.reduce((a, id) => a + (widths[id] ?? 200), 0) + Math.max(0, ids.length - 1) * 36 + 52
     readonly property int h: 232 // высота секций в пикселях макета
 
-    // открыта — подробный опрос (detailed ставит Home по deckOpen) и процессы с частотой
-    Binding { target: Sys; property: "deckOpen"; value: root.on !== null }
-    Binding { target: SysStats; property: "perf"; value: root.on !== null }
+    // открыта — подробный опрос и трекинг позиции плеера только по включённым секциям
+    Binding { target: Sys; property: "deckOpen"; value: root.on !== null && (root.ids.includes("perf") || root.ids.includes("net")) }
+    Binding { target: SysStats; property: "perf"; value: root.on !== null && root.ids.includes("perf") }
+    Binding { target: Media; property: "deckTracking"; value: root.on !== null && root.ids.includes("media") }
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
     readonly property var en: Qt.locale("en_US")
