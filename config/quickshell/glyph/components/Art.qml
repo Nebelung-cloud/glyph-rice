@@ -8,8 +8,10 @@ Item {
 
     property string url
     property real step: 6
+    property bool cache: true
+    property size thumbSize: Qt.size(256, 256)
 
-    layer.enabled: true
+    layer.enabled: visible
     layer.effect: Dm { step: root.step; circle: true }
 
     Shape {
@@ -32,9 +34,10 @@ Item {
     Image {
         id: img
         anchors.fill: parent
-        source: root.url
+        source: root.visible ? root.url : ""
+        cache: root.cache
         fillMode: Image.PreserveAspectCrop
-        sourceSize: Qt.size(256, 256)
+        sourceSize: root.thumbSize
         asynchronous: true
     }
 }

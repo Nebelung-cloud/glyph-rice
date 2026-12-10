@@ -18,7 +18,7 @@ Item {
         vertical: root.vertical
         f: root.f
         off: "transparent"
-        layer.enabled: true
+        layer.enabled: root.visible && root.f > 0
         layer.effect: MultiEffect {
             shadowEnabled: true
             shadowColor: Theme.glow

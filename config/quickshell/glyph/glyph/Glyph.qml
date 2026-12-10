@@ -154,7 +154,7 @@ Scope {
             n: 12
             f: 1
             on: root.crit ? Theme.red : Theme.fg
-            layer.enabled: true
+            layer.enabled: top.visible
             layer.effect: Glow {}
             SequentialAnimation on opacity {
                 running: top.shown
@@ -272,10 +272,11 @@ Scope {
                                         anchors.centerIn: parent
                                         width: 28
                                         height: 28
+                                        asynchronous: true
                                         visible: status === Image.Ready
                                         source: c.icon ? Quickshell.iconPath(c.icon, true) : ""
                                         sourceSize: Qt.size(28, 28)
-                                        layer.enabled: true
+                                        layer.enabled: visible
                                         layer.effect: Dm { step: 2 }
                                     }
                                 }
@@ -372,7 +373,7 @@ Scope {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 26 }
             Icon { text: "\u{F01DA}" }
             Lb { text: root.task?.summary ?? ""; color: Theme.fg }
-            Num { text: Math.round(root.progress * 100) + "%"; font.pixelSize: 26 }
+            Num { text: visible ? Math.round(root.progress * 100) + "%" : ""; font.pixelSize: 26 }
         }
     }
 

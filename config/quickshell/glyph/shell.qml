@@ -55,7 +55,7 @@ ShellRoot {
             Back { screen: s.modelData }
             // бар и дом можно снять с экрана (настройки → display), обои остаются. Здесь, а не в окне: visible от своего
             // screen — петля (окно пересоздаётся, screen меняется)
-            Home { screen: s.modelData; visible: Theme.scr(s.modelData.name, "home") }
+            Home { screen: s.modelData; enabled: Theme.scr(s.modelData.name, "home") }
             Hot { screen: s.modelData; onTriggered: quick.peek() }
             Bar {
                 screen: s.modelData

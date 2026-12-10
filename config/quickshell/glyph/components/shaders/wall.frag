@@ -30,6 +30,41 @@ layout(binding = 1) uniform sampler2D srcA;
 layout(binding = 2) uniform sampler2D srcB;
 
 void main() {
+    // Быстрый путь без волны (99.9% кадров): не считаем length/distance волны и не читаем srcB
+    if (wave <= 0.0001) {
+        if (hasA <= 0.5) discard;
+        if (dots <= 0.001) {
+            // Режим фото: один сэмпл без сетки точек и без затемнения углов клеток
+            vec4 t = texture(srcA, (qt_TexCoord0 - 0.5) * cropA + 0.5);
+            vec3 rgb = t.rgb + bg.rgb * (1.0 - t.a);
+            float l = dot(rgb, vec3(0.299, 0.587, 0.114));
+            vec3 col = mix(bg.rgb, mix(rgb, mix(lo.rgb, hi.rgb, l), mono), bright);
+            float dotA = max(bg.a, t.a);
+            fragColor = vec4(col * dotA, dotA) * qt_Opacity;
+            return;
+        }
+        vec2 p = qt_TexCoord0 * size;
+        vec2 c = (floor(p / pitch) + 0.5) * pitch;
+        float r = pitch * mix(0.75, 0.3, dots);
+        float m = 1.0 - smoothstep(r - 0.6, r + 0.6, distance(p, c));
+        // В режиме точек ~71.7% пикселей — зазор между точками: пропускаем чтение текстуры
+        if (m <= 0.001) {
+            if (bg.a <= 0.001) discard;
+            fragColor = vec4(bg.rgb * bg.a, bg.a) * qt_Opacity;
+            return;
+        }
+        vec2 uv = mix(p, c, dots) / size - 0.5;
+        vec4 t = texture(srcA, uv * cropA + 0.5);
+        vec3 rgb = t.rgb + bg.rgb * (1.0 - t.a);
+        float l = dot(rgb, vec3(0.299, 0.587, 0.114));
+        vec3 col = mix(bg.rgb, mix(rgb, mix(lo.rgb, hi.rgb, l), mono), bright);
+        float dotA = max(bg.a, t.a);
+        float a = mix(bg.a, dotA, m);
+        vec3 outRgb = mix(bg.rgb * bg.a, col * dotA, m);
+        fragColor = vec4(outRgb, a) * qt_Opacity;
+        return;
+    }
+
     vec2 p = qt_TexCoord0 * size;
     vec2 c = (floor(p / pitch) + 0.5) * pitch;
 
@@ -41,19 +76,26 @@ void main() {
     bool isB = k > 0.5;
     float has = isB ? hasB : hasA;
 
-    // d 0 — свой пиксель, 1 — центр клетки: между ними картинка в клетке сжимается к центру (плавная пикселизация)
+    // точка: радиус от «вся клетка» (фото) до .3 шага (как Dm), на гребне вспухает.
+    // Сначала считаем маску точки m: на зазорах (m == 0) не делаем лишний texture()
     float d = max(dots, crest);
+    float r = pitch * mix(0.75, 0.3, d) * (1.0 + 0.55 * crest);
+    float m = 1.0 - smoothstep(r - 0.6, r + 0.6, distance(p, c));
+    if (m <= 0.001) {
+        if (has <= 0.5 || bg.a <= 0.001) discard;
+        fragColor = vec4(bg.rgb * bg.a, bg.a) * qt_Opacity;
+        return;
+    }
+
+    // d 0 — свой пиксель, 1 — центр клетки: между ними картинка в клетке сжимается к центру (плавная пикселизация)
     vec2 uv = mix(p, c, d) / size - 0.5;
-    vec4 t = isB ? texture(srcB, uv * cropB + 0.5) : texture(srcA, uv * cropA + 0.5);
+    vec4 t = has > 0.5 ? (isB ? texture(srcB, uv * cropB + 0.5) : texture(srcA, uv * cropA + 0.5)) : vec4(0.0);
     vec3 rgb = t.rgb + bg.rgb * (1.0 - t.a); // прозрачное в картинке — на фон
     float l = dot(rgb, vec3(0.299, 0.587, 0.114));
     vec3 col = has > 0.5 ? mix(bg.rgb, mix(rgb, mix(lo.rgb, hi.rgb, l), mono), bright) : bg.rgb;
     col = mix(col, hi.rgb, 0.4 * crest);
 
-    // точка: радиус от «вся клетка» (фото) до .3 шага (как Dm), на гребне вспухает.
     // bg.a < 1 (стеклянная плитка кота): зазоры между точками и прозрачное в гифке пропускают стекло плитки
-    float r = pitch * mix(0.75, 0.3, d) * (1.0 + 0.55 * crest);
-    float m = 1.0 - smoothstep(r - 0.6, r + 0.6, distance(p, c));
     float dotA = max(bg.a, t.a);
     float a = has > 0.5 ? mix(bg.a, dotA, m) : m * crest;
     vec3 outRgb = has > 0.5 ? mix(bg.rgb * bg.a, col * dotA, m) : col * a;

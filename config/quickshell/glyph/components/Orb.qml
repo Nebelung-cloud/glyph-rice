@@ -9,7 +9,7 @@ Shape {
     width: 1100
     height: 1100
     opacity: 0.18 + 0.06 * Math.sin(phase * 2 * Math.PI / 8)
-    layer.enabled: true
+    layer.enabled: visible
     layer.textureSize: Qt.size(320, 320) // градиент гладкий, точки берут цвет из центра клетки — лишние пиксели не нужны
     layer.effect: Dm { step: 14 }
 
