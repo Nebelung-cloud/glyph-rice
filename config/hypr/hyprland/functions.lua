@@ -22,8 +22,11 @@ local function resize_by_screen(x, y)
     local screen = hl.get_active_monitor()
     if screen and type(screen.width) == "number" and type(screen.height) == "number" then
         if not (x == 0 and y == 0) then
-            local w = (x and x > 0) and math.floor(screen.width * x / 100) or screen.width
-            local h = (y and y > 0) and math.floor(screen.height * y / 100) or screen.height
+            local scale = (type(screen.scale) == "number" and screen.scale > 0) and screen.scale or 1
+            local sw = screen.width / scale
+            local sh = screen.height / scale
+            local w = (x and x > 0) and math.floor(sw * x / 100) or math.floor(sw)
+            local h = (y and y > 0) and math.floor(sh * y / 100) or math.floor(sh)
             return { x = w, y = h, relative = false }
         end
     end
@@ -52,11 +55,12 @@ local function resizer(window, pattern, x_percent, y_percent, actions, exact)
 end
 
 local function move_actions(win)
-    local screen = hl.get_active_monitor()
+    local screen = (win and win.monitor) or hl.get_active_monitor()
 
-    if screen and screen.width and screen.height and win and win.size then
-        local monitor_height = screen.height / screen.scale
-        local monitor_width  = screen.width / screen.scale
+    if screen and screen.width and screen.height and win and win.size and win.size.y > 0 then
+        local scale          = (type(screen.scale) == "number" and screen.scale > 0) and screen.scale or 1
+        local monitor_height = screen.height / scale
+        local monitor_width  = screen.width / scale
 
         local scale_factor   = (monitor_height / 4) / win.size.y
 
@@ -80,11 +84,13 @@ end
 
 local state = os.getenv("XDG_STATE_HOME")
 local config = os.getenv("XDG_CONFIG_HOME")
+local data_home = os.getenv("XDG_DATA_HOME")
+local data_dirs = os.getenv("XDG_DATA_DIRS")
 local home = os.getenv("HOME")
 local app_dir = ((state and state ~= "") and state or home .. "/.local/state") .. "/rice/glyph-apps/"
 local system_apps_path = "/quickshell/glyph/prefs/system-apps.py"
 
-local function system_apps()
+local system_apps_script = (function()
     if config and config ~= "" then
         local path = config .. system_apps_path
         local file = io.open(path, "r")
@@ -94,6 +100,38 @@ local function system_apps()
         end
     end
     return home .. "/.config" .. system_apps_path
+end)()
+
+local desktop_app_dirs = (function()
+    local dirs = { ((data_home and data_home ~= "") and data_home or home .. "/.local/share") .. "/applications" }
+    local raw = (data_dirs and data_dirs ~= "") and data_dirs or "/usr/local/share:/usr/share"
+    for dir in raw:gmatch("[^:]+") do
+        if dir ~= "" then dirs[#dirs + 1] = dir .. "/applications" end
+    end
+    return dirs
+end)()
+
+local function desktop_uses_terminal(id)
+    local name = id:sub(-8) == ".desktop" and id or (id .. ".desktop")
+    for _, dir in ipairs(desktop_app_dirs) do
+        local f = io.open(dir .. "/" .. name, "r")
+        if f then
+            local in_entry = false
+            local term = false
+            for line in f:lines() do
+                if line:sub(1, 1) == "[" then
+                    if in_entry then break end
+                    in_entry = (line == "[Desktop Entry]")
+                elseif in_entry and line:match("^Terminal%s*=%s*true%s*$") then
+                    term = true
+                    break
+                end
+            end
+            f:close()
+            return true, term
+        end
+    end
+    return false, false
 end
 
 local function shell_arg(value)
@@ -101,6 +139,7 @@ local function shell_arg(value)
 end
 
 -- Prefs writes desktop IDs; read them on press so changes need no Hyprland reload.
+-- Non-terminal desktop IDs launch directly via gtk-launch (~15 ms) instead of Python+PyGObject (~145 ms).
 local function launch_app(role, fallback)
     local file = io.open(app_dir .. role, "r")
     local id
@@ -109,10 +148,19 @@ local function launch_app(role, fallback)
         file:close()
     end
     if id and id ~= "" then
-        local helper = "python3 " .. shell_arg(system_apps())
-        local command = id == "/system"
-            and (helper .. " launch " .. shell_arg(role))
-            or ("(" .. helper .. " launch-id " .. shell_arg(id) .. " || gtk-launch -- " .. shell_arg(id .. ".desktop") .. ")")
+        local helper = "python3 " .. shell_arg(system_apps_script)
+        local command
+        if id == "/system" then
+            command = helper .. " launch " .. shell_arg(role)
+        else
+            local found, is_term = desktop_uses_terminal(id)
+            local desktop = id:sub(-8) == ".desktop" and id or (id .. ".desktop")
+            if found and not is_term then
+                command = "(gtk-launch -- " .. shell_arg(desktop) .. " || " .. helper .. " launch-id " .. shell_arg(id) .. ")"
+            else
+                command = "(" .. helper .. " launch-id " .. shell_arg(id) .. " || gtk-launch -- " .. shell_arg(desktop) .. ")"
+            end
+        end
         local has_fallback = fallback and fallback ~= ""
         hl.exec_cmd(has_fallback and (command .. " || (" .. fallback .. ")") or command)
     elseif fallback and fallback ~= "" then
@@ -137,13 +185,22 @@ local function toggle_special(name)
     end
 end
 
--- запись экрана gpu-screen-recorder: тот же бинд ещё раз — стоп
+-- запись экрана gpu-screen-recorder: тот же бинд ещё раз — стоп; маркер glyph-rec будит Sys.qml без опроса
 local function record(region, sound)
     return function()
         local mon = hl.get_active_monitor()
-        local w   = region and '-w region -region "$(slurp -f %wx%h+%x+%y)"' or "-w " .. (mon and mon.name or "region")
-        hl.exec_cmd("pkill -INT -f '^gpu-screen-recorder' || gpu-screen-recorder " .. w ..
-            (sound and " -a default_output" or "") .. ' -o "$(xdg-user-dir VIDEOS)/rec-$(date +%F_%H-%M-%S).mp4"')
+        local audio = sound and " -a default_output" or ""
+        local pick = region
+            and 'r="$(slurp -f %wx%h+%x+%y)" || exit 0; set -- -w region -region "$r"'
+            or ("set -- -w " .. shell_arg((mon and mon.name) or "region"))
+        hl.exec_cmd(
+            'm="${XDG_RUNTIME_DIR:-/tmp}/glyph-rec"; '
+            .. 'if pkill -INT -x gpu-screen-recorder; then : > "$m"; exit 0; fi; '
+            .. 'command -v gpu-screen-recorder >/dev/null || { notify-send -a "rec" "Recording unavailable" "gpu-screen-recorder not installed"; exit 1; }; '
+            .. pick .. '; '
+            .. 'd="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$d"; '
+            .. 'gpu-screen-recorder "$@"' .. audio .. ' -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & : > "$m"; wait; : > "$m"'
+        )
     end
 end
 

@@ -9,26 +9,25 @@ hl.on("hyprland.start", function()
     if vars.nested then return end
 
     -- Keyring and auth
-    hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
-    hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
+    hl.exec_cmd('pgrep -u "$USER" -x gnome-keyring-d >/dev/null || gnome-keyring-daemon --start --components=secrets')
+    hl.exec_cmd('sh -c \'for p in /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 /usr/libexec/polkit-gnome-authentication-agent-1; do [ -x "$p" ] && exec "$p"; done\'')
 
     -- Bluetooth agent: без него BlueZ не спросит код сопряжения, и наушники вроде Ear (3) не спарятся из Quick
     hl.exec_cmd("blueman-applet")
 
-    -- Clipboard history
-    hl.exec_cmd("wl-paste --type text --watch cliphist store")
-    hl.exec_cmd("wl-paste --type image --watch cliphist store")
+    -- Clipboard history (ограничиваем базу, чтобы не раздувалась бесконечно)
+    hl.exec_cmd("wl-paste --type text --watch cliphist -max-items 200 store")
+    hl.exec_cmd("wl-paste --type image --watch cliphist -max-items 200 store")
 
-    -- Auto delete trash 30 days old
-    hl.exec_cmd("trash-empty 30")
+    -- Auto delete trash 30 days old (отложено, чтобы не тормозить логин)
+    hl.exec_cmd("sh -c 'sleep 90 && exec trash-empty 30'")
 
-    -- Cursors
-    hl.exec_cmd("hyprctl setcursor " .. vars.cursorTheme .. " " .. vars.cursorSize)
-    hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme " .. vars.cursorTheme)
-    hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-size " .. vars.cursorSize)
-
-    -- Location provider
-    hl.exec_cmd("/usr/lib/geoclue-2.0/demos/agent")
+    -- Cursors (одним вызовом вместо 3)
+    hl.exec_cmd(
+        "sh -c 'hyprctl setcursor " .. vars.cursorTheme .. " " .. vars.cursorSize
+        .. "; gsettings set org.gnome.desktop.interface cursor-theme " .. vars.cursorTheme
+        .. "; gsettings set org.gnome.desktop.interface cursor-size " .. vars.cursorSize .. "'"
+    )
 
     -- Forward bluetooth media commands to MPRIS
     hl.exec_cmd("mpris-proxy")
@@ -36,25 +35,26 @@ hl.on("hyprland.start", function()
     -- hypridle поднимает шелл (Rules.idle): тайминги из house rules → ~/.config/demonshot/hypridle.conf
 end)
 
--- Resizer listener
-hl.on("window.title", function(win)
-    local d = {
-        hl.dsp.window.float({ action = "on", window = win }),
-        hl.dsp.window.center({ window = win }),
-    }
-    local pip = fn.move_actions(win) or {}
+-- Picture-in-Picture: быстрый выход на 99% нецелевых событий без IPC-запросов монитора;
+-- Bitwarden перенесён в нативный hl.window_rule в rules.lua
+local pip_handled = {}
 
-    fn.resizer(win, "Bitwarden", 20, 54, d, true)
-    fn.resizer(win, "Picture[- ]in[- ][Pp]icture", 0, 0, pip, false)
-end)
+local function handle_pip(win)
+    if not (win and win.title) then return end
+    if not win.title:find("Picture[- ]in[- ][Pp]icture") then return end
+    local addr = win.address
+    if addr and pip_handled[addr] then return end
+    local pip = fn.move_actions(win)
+    if not pip then return end
+    if addr then pip_handled[addr] = true end
+    for _, x in ipairs(pip) do
+        hl.dispatch(x)
+    end
+    hl.dispatch(hl.dsp.window.set_prop({ prop = "keep_aspect_ratio", value = "true", window = win }))
+end
 
-hl.on("window.open", function(win)
-    local d = {
-        hl.dsp.window.float({ action = "on", window = win }),
-        hl.dsp.window.center({ window = win }),
-    }
-    local pip = fn.move_actions(win) or {}
-
-    fn.resizer(win, "Bitwarden", 20, 54, d, true)
-    fn.resizer(win, "Picture[- ]in[- ][Pp]icture", 0, 0, pip, false)
+hl.on("window.title", handle_pip)
+hl.on("window.open", handle_pip)
+hl.on("window.close", function(win)
+    if win and win.address then pip_handled[win.address] = nil end
 end)
