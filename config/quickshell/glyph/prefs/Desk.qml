@@ -9,6 +9,7 @@ Item {
     id: root
 
     property var p: Theme.pal
+    property bool active: true
     readonly property var c: p.c
     readonly property color ink: p.light ? c[1] : c[0] // текст на белом
     function surf(part) { return Theme.isGlass(part) ? Theme.fade(Qt.color(c[1]), Theme.glassFillAlpha()) : c[1]; }
@@ -30,7 +31,7 @@ Item {
     width: 1040
     height: 388
 
-    SystemClock { id: clock; enabled: root.visible; precision: SystemClock.Minutes }
+    SystemClock { id: clock; enabled: root.visible && root.active; precision: SystemClock.Minutes }
 
     Rectangle {
         width: 620

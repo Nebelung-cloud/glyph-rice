@@ -10,6 +10,7 @@ Column {
 
     property bool active: false
     property bool system: false
+    property bool systemLoaded: false
     property Item selected: null
     property var systemApps: ({})
     property string systemError: ""
@@ -18,7 +19,11 @@ Column {
     readonly property string followSystem: "/system"
     readonly property var entries: active ? DesktopEntries.applications.values : []
     readonly property var shortcutApps: entries.filter(e => !e.noDisplay && e.id && !/[\r\n]/.test(e.id))
-        .map(e => ({ id: e.id, name: e.name, genericName: e.genericName, icon: e.icon }))
+        .map(e => ({
+            id: e.id, name: e.name, genericName: e.genericName, icon: e.icon,
+            hay: [e.name, e.genericName, e.id].filter(Boolean).join(" ").toLowerCase()
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
     readonly property var roleList: [
         { id: "browser", name: "Web browser", formats: "Web links · HTML", aliases: "браузер" },
         { id: "files", name: "File manager", formats: "Folders", aliases: "файлы папки" },
@@ -46,6 +51,7 @@ Column {
     spacing: 16
     onActiveChanged: {
         if (active) systemRequest(["read"]);
+        else systemLoaded = false;
     }
 
     function selectRole(row) {
@@ -68,7 +74,7 @@ Column {
         system = value;
         if (!visibleIndices.includes(selected?.index)) selectRole(roles.itemAt(0));
         else search.clear();
-        if (system) systemRequest(["read"]);
+        if (system && !systemLoaded) systemRequest(["read"]);
     }
 
     function systemRequest(args) {
@@ -95,6 +101,7 @@ Column {
                 const result = JSON.parse(response.text);
                 root.systemApps = result.roles;
                 root.systemError = result.error;
+                root.systemLoaded = true;
             } catch (error) {
                 root.systemError = "Couldn't read or save system defaults.";
             }
@@ -233,19 +240,24 @@ Column {
                 keyNavigationEnabled: false
                 model: {
                     const query = search.text.trim().toLowerCase();
-                    const choices = root.system ? root.currentSystem?.choices ?? [] : root.shortcutApps;
-                    const first = root.system ? root.currentSystem?.primary?.id : null;
-                    const matches = choices.filter(app => [app.name, app.genericName, app.id]
+                    if (!root.system) {
+                        const matches = query
+                            ? root.shortcutApps.filter(app => app.hay.includes(query))
+                            : root.shortcutApps.slice();
+                        if (query) return matches;
+                        if (root.selected?.modelData.formats && !root.systemError) matches.unshift({
+                            id: root.followSystem, name: "Follow system default",
+                            icon: "emblem-symbolic-link", detail: root.selected.systemInfo ? root.selected.systemName : ""
+                        });
+                        matches.unshift({ id: "", name: "Use Hyprland config", icon: "view-refresh" });
+                        return matches;
+                    }
+                    const choices = root.currentSystem?.choices ?? [];
+                    const first = root.currentSystem?.primary?.id;
+                    return choices.filter(app => !query || [app.name, app.genericName, app.id]
                         .some(text => text && text.toLowerCase().includes(query)))
                         .sort((a, b) => Number(b.id === first) - Number(a.id === first)
                             || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-                    if (root.system || query) return matches;
-                    if (root.selected?.modelData.formats && !root.systemError) matches.unshift({
-                        id: root.followSystem, name: "Follow system default",
-                        icon: "emblem-symbolic-link", detail: root.selected.systemInfo ? root.selected.systemName : ""
-                    });
-                    matches.unshift({ id: "", name: "Use Hyprland config", icon: "view-refresh" });
-                    return matches;
                 }
                 onModelChanged: {
                     currentIndex = 0;

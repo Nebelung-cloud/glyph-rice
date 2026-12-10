@@ -18,14 +18,20 @@ PanelWindow {
     readonly property string dir: Theme.state.wallDir || Quickshell.env("HOME") + "/Pictures/Wallpapers"
     readonly property var looks: ["dots", "vivid", "mono", "color"]
     readonly property var order: [0, 3, 1, 2] // wallLook по местам в пилюле: vivid пришёл позже, старые номера в glyph.json те же
-    // копии — в физических пикселях экрана, с запасом под обрезку
+    // копии — по максимальному физическому экрану (переносимо на мультимонитор и без laptop-дефолта)
     readonly property string res: {
-        const s = Quickshell.screens[0];
-        return s ? `${Math.round(s.width * s.devicePixelRatio)}x${Math.round(s.height * s.devicePixelRatio)}^` : "2880x1800^";
+        let mw = 0, mh = 0;
+        for (const s of Quickshell.screens) {
+            const dpr = s.devicePixelRatio || 1;
+            mw = Math.max(mw, Math.round(s.width * dpr));
+            mh = Math.max(mh, Math.round(s.height * dpr));
+        }
+        return mw && mh ? `${mw}x${mh}^` : "1920x1080^";
     }
 
     property var files: [] // оригиналы, у которых уже есть копия, по имени
     property var fresh: [] // что нашёл текущий проход
+    property bool _batchDone: false
     readonly property var list: [""].concat(files)
     // выбранное — путём, номер — от него: пока кэш дописывается, новые встают в середину и лента не съезжает
     property string pick: ""
@@ -73,12 +79,14 @@ PanelWindow {
         // "" — своё «без обоев». Экран один (второй отключили) — переключателя нет, обои общие, и своё «all» снимет
         own = Quickshell.screens.length > 1 && Theme.own(mon)?.wall !== undefined;
         pick = Theme.scr(mon, "wall");
+        settle.stop();
         view = pick;
         look = s.wallLook;
         pitch = s.wallPitch;
         bright = s.wallBright;
         if (!scan.running) {
             fresh = [];
+            _batchDone = false;
             scan.running = true;
         }
         shown = true;
@@ -99,29 +107,39 @@ PanelWindow {
         close();
     }
 
-    // копии под экран. Свежие проверяет один bash без единого процесса на файл; нет или старше оригинала — magick, по три
-    // сразу (png 8k съедает сотни МБ). Готовая — строкой в stdout. Пишем во временный и переносим: оборванный magick
-    // не оставит битую копию новее оригинала. Формат — по расширению: «png», внутри которого PostScript или svg, не уйдёт в
-    // ghostscript, а упадёт
+    function flushFiles() {
+        const f = root.fresh.slice().sort();
+        if (f.join("\n") !== root.files.join("\n")) root.files = f;
+    }
+    Timer { id: filesFlush; interval: 150; onTriggered: root.flushFiles() }
+
+    // копии под экран. Свежие проверяет один bash и отдаёт пачкой до разделителя "---" (один апдейт вместо O(N²));
+    // дальше magick дописывает отсутствующие по три в параллель с троттлингом обновления ленты
     Process {
         id: scan
         command: ["bash", "-c", `shopt -s nullglob nocaseglob; mkdir -p "$2"; todo=()
 for f in "$1"/*.{jpg,jpeg,png,webp}; do
     if [ "$2/\${f##*/}.jpg" -nt "$f" ]; then printf '%s\\n' "$f"; else todo+=("$f"); fi
 done
+printf '%s\\n' '---'
+[ \${#todo[@]} -eq 0 ] || command -v magick >/dev/null || exit 0
 [ \${#todo[@]} -eq 0 ] || printf '%s\\0' "\${todo[@]}" | xargs -0 -P 3 -I{} sh -c 'b=$(basename "$1")
 magick "\${1##*.}:$1[0]" -resize "$3" -quality 90 "$2/.$b.jpg" 2>/dev/null && mv "$2/.$b.jpg" "$2/$b.jpg" && printf "%s\\n" "$1"' _ {} "$2" "$3"`,
             "bash", root.dir, Theme.wallCache, root.res]
         stdout: SplitParser {
             onRead: f => {
+                if (f === "---") {
+                    root._batchDone = true;
+                    root.flushFiles();
+                    return;
+                }
                 root.fresh.push(f);
-                if (!root.files.includes(f)) root.files = root.files.concat([f]).sort();
+                if (root._batchDone) filesFlush.restart();
             }
         }
-        // удалённые из папки — вон; без изменений не трогаем: новый массив пересоздал бы всю ленту
         onExited: {
-            const f = root.fresh.slice().sort();
-            if (f.join("\n") !== root.files.join("\n")) root.files = f;
+            filesFlush.stop();
+            root.flushFiles();
         }
     }
 
@@ -155,19 +173,19 @@ magick "\${1##*.}:$1[0]" -resize "$3" -quality 90 "$2/.$b.jpg" 2>/dev/null && mv
         // то же, что под обоями дома: сетка и шар — их видно у NOTHING и в волне к нему; картинка закрыла — не рисуем
         Rectangle { anchors.fill: parent; color: Theme.bg }
         Image {
-            visible: Theme.state.grid && !prev.item?.opaque
+            visible: root.visible && Theme.state.grid && !prev.item?.opaque
             anchors.fill: parent
             fillMode: Image.Tile
-            source: "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="1.5" fill="#${Theme.hex(Theme.s2)}"/></svg>`)
+            source: visible ? "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="1.5" fill="#${Theme.hex(Theme.s2)}"/></svg>`) : ""
         }
-        Orb { visible: Theme.state.orb && !prev.item?.opaque; x: stage.width - 720; y: stage.height - 580 }
+        Orb { visible: root.visible && Theme.state.orb && !prev.item?.opaque; x: stage.width - 720; y: stage.height - 580 }
         // превью живёт, пока пикер виден: закрыли — две картинки под экран выгружены
         Loader {
             id: prev
             anchors.fill: parent
             active: root.visible
             sourceComponent: Wall {
-                path: root.files.includes(root.view) ? Theme.wallSrc(root.view) : ""
+                path: root.view ? Theme.wallSrc(root.view) : ""
                 look: root.look
                 pitch: root.pitch
                 bright: root.bright / 100
@@ -248,14 +266,20 @@ magick "\${1##*.}:$1[0]" -resize "$3" -quality 90 "$2/.$b.jpg" 2>/dev/null && mv
             dot: 4
             f: root.list.length > 1 ? root.sel / (root.list.length - 1) : 0
         }
+        // кольцевой пул из 15 слотов по модулю 15: при шаге ±1 обновляется только 1 крайний слот, остальные 14 не перезагружаются
         Repeater {
-            model: root.list
+            model: 15
             Item {
                 id: th
-                required property string modelData
                 required property int index
-                readonly property real d: index - root.pos
-                visible: Math.abs(d) < 7.5
+                readonly property int itemIndex: {
+                    const base = Math.round(root.pos) - 7;
+                    return base + ((index - base) % 15 + 15) % 15;
+                }
+                readonly property bool valid: itemIndex >= 0 && itemIndex < root.list.length
+                readonly property string itemPath: valid ? root.list[itemIndex] : ""
+                readonly property real d: itemIndex - root.pos
+                visible: valid && Math.abs(d) < 7.5
                 x: stage.width / 2 + root.off(d) - 95
                 y: 850 - 95
                 width: 190
@@ -265,11 +289,16 @@ magick "\${1##*.}:$1[0]" -resize "$3" -quality 90 "$2/.$b.jpg" 2>/dev/null && mv
 
                 Loader {
                     anchors.fill: parent
-                    active: th.visible && !!th.modelData
-                    sourceComponent: Art { url: "file://" + Theme.wallSrc(th.modelData).split("/").map(encodeURIComponent).join("/"); step: 6 }
+                    active: root.visible && th.visible && !!th.itemPath
+                    sourceComponent: Art {
+                        url: Theme.url(Theme.wallSrc(th.itemPath))
+                        step: 6
+                        cache: true
+                        thumbSize: Qt.size(190, 190)
+                    }
                 }
                 Rectangle {
-                    visible: !th.modelData
+                    visible: th.valid && !th.itemPath
                     anchors.fill: parent
                     radius: width / 2
                     color: Theme.bg
@@ -278,17 +307,18 @@ magick "\${1##*.}:$1[0]" -resize "$3" -quality 90 "$2/.$b.jpg" 2>/dev/null && mv
                 }
                 // живые сейчас
                 Rectangle {
-                    visible: th.modelData === Theme.scr(root.mon, "wall")
-                    anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: th.index === root.sel ? 36 : 22 }
+                    visible: th.valid && th.itemPath === Theme.scr(root.mon, "wall")
+                    anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: th.itemIndex === root.sel ? 36 : 22 }
                     width: 10
                     height: 10
                     radius: 5
                     color: Theme.accent
                 }
                 TapHandler {
+                    enabled: th.valid
                     onTapped: {
-                        if (th.index === root.sel) root.apply();
-                        else root.pick = th.modelData;
+                        if (th.itemIndex === root.sel) root.apply();
+                        else root.pick = th.itemPath;
                     }
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }

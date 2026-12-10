@@ -194,6 +194,14 @@ def main():
     try:
         if action == "directory":
             result = str((documents() / "Notes").resolve())
+        elif action == "boot":
+            notes_dir = Path(args[0]) if args and args[0] else (documents() / "Notes").resolve()
+            notes = dispatch("list", notes_dir, [""])
+            latest = None
+            if notes:
+                first = dispatch("read", notes_dir, [notes[0]["name"]])
+                latest = {"name": notes[0]["name"], "text": first["text"], "version": first["version"]}
+            result = {"dir": str(notes_dir), "notes": notes, "latest": latest}
         else:
             path, *arguments = args
             result = dispatch(action, Path(path), arguments)

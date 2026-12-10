@@ -11,26 +11,31 @@ import qs.components
 PanelWindow {
     id: root
 
-    property bool open: false
-    function toggle() { open = !open; }
-    function close() { open = false; }
+    property bool shown: false
+    function open() { shown = true; }
+    function toggle() { shown ? close() : open(); }
+    function close() { shown = false; }
     property int shift: 0 // месяцев от текущего
-    onOpenChanged: if (open) shift = 0
+    onShownChanged: if (shown) shift = 0
 
-    property real t: open ? 1 : 0
+    property real t: shown ? 1 : 0
     Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
 
     visible: t > 0
+    onVisibleChanged: if (visible) panel.forceActiveFocus()
     anchors { left: true; right: true; top: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "glyph-cal"
 
-    SystemClock { id: clock; precision: SystemClock.Hours }
+    SystemClock { id: clock; enabled: root.visible; precision: SystemClock.Hours }
     readonly property var en: Qt.locale("en_US")
-    readonly property var month: new Date(clock.date.getFullYear(), clock.date.getMonth() + shift, 1)
+    readonly property int todayY: clock.date.getFullYear()
+    readonly property int todayM: clock.date.getMonth()
+    readonly property int todayD: clock.date.getDate()
+    readonly property var month: new Date(todayY, todayM + shift, 1)
     readonly property int lead: (month.getDay() + 6) % 7 // дней прошлого месяца до понедельника
 
     Rectangle {
@@ -55,7 +60,8 @@ PanelWindow {
             // внутренний край пилюли бара (14 + 64) и зазор 14, выезжает от бара; поперёк — по центру, где часы
             readonly property real off: 92 - 24 * (1 - root.t)
             readonly property bool onTop: Theme.state.barAt === "top"
-            x: onTop ? (parent.width - width) / 2 : off
+            readonly property bool onRight: Theme.state.barAt === "right"
+            x: onTop ? (parent.width - width) / 2 : onRight ? parent.width - width - off : off
             y: onTop ? off : (parent.height - height) / 2
             width: 440
             height: col.height + 52
@@ -136,7 +142,7 @@ PanelWindow {
                             required property int index
                             readonly property var d: new Date(root.month.getFullYear(), root.month.getMonth(), index - root.lead + 1)
                             readonly property bool own: d.getMonth() === root.month.getMonth()
-                            readonly property bool today: d.toDateString() === clock.date.toDateString()
+                            readonly property bool today: d.getFullYear() === root.todayY && d.getMonth() === root.todayM && d.getDate() === root.todayD
                             width: col.width / 7
                             height: 46
                             Rectangle { anchors.centerIn: parent; visible: day.today; width: 38; height: 38; radius: 19; color: Theme.fg }

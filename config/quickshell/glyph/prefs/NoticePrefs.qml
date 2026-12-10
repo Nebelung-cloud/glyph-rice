@@ -118,7 +118,8 @@ Row {
             model: []
             onMatchesChanged: {
                 // Добавление уже видимого приложения в список отправителей не должно сбрасывать прокрутку.
-                if (JSON.stringify(matches) !== JSON.stringify(model)) model = matches;
+                if (matches.length !== model.length || matches.some((a, i) => a.key !== model[i].key || a.name !== model[i].name))
+                    model = matches;
             }
             Keys.onPressed: e => {
                 const app = currentItem?.modelData;
