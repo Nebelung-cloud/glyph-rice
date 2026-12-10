@@ -18,7 +18,8 @@ def channel(mac):
         s.send(struct.pack(">BHH", 6, 1, len(q)) + q)
         m = re.search(rb"\x19\x00\x03\x08(.)", s.recv(1024), re.S)
     if not m:
-        sys.exit("not a Nothing device")
+        print("not a Nothing device", file=sys.stderr)
+        sys.exit(2)
     return m[1][0]
 
 
@@ -46,9 +47,11 @@ def ask(s, reqs):
         if not d:  # наушники ушли посреди обмена — recv отдаёт b"" без конца, цикл крутился бы вечно
             sys.exit("closed")
         buf += d
-        while buf and buf[0] != 0x55:
-            buf = buf[1:]
-        while len(buf) >= 8:
+        while True:
+            while buf and buf[0] != 0x55:
+                buf = buf[1:]
+            if len(buf) < 8:
+                break
             ctl, cmd, n = struct.unpack_from("<HHH", buf, 1)
             size = 8 + n + (2 if ctl & 0x20 else 0)
             if len(buf) < size:

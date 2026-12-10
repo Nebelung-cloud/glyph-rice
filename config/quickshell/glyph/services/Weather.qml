@@ -59,15 +59,51 @@ Singleton {
         return p < 0 ? p + 1 : p;
     }
 
+    // кэш на диске: lock.qml и рестарт шелла показывают погоду мгновенно без лишних curl
+    readonly property string cachePath: Theme.riceState + "/weather.json"
+    property bool _booting: true
+    property double _cachedAt: 0
+    FileView { id: cacheFile; path: root.cachePath; blockLoading: true; atomicWrites: true; printErrors: false }
+
+    function applyForecast(j) {
+        const c = j?.current, d = j?.daily;
+        if (!c || !d?.time?.length) return false;
+        root.retryStep = 0;
+        retry.stop();
+        root.now = { temp: c.temperature_2m, feels: c.apparent_temperature, code: c.weather_code, wind: c.wind_speed_10m,
+            windDir: c.wind_direction_10m, gusts: c.wind_gusts_10m, humidity: c.relative_humidity_2m,
+            pressure: c.surface_pressure, rain: c.precipitation_probability, day: c.is_day === 1 };
+        // T12:00:00 — чтобы в UTC−N дата не съезжала на прошлый день
+        root.days = d.time.map((t, i) => ({ date: new Date(t + "T12:00:00"), code: d.weather_code[i], max: d.temperature_2m_max[i],
+            min: d.temperature_2m_min[i], rain: d.precipitation_probability_max[i] }));
+        // Open-Meteo возвращает местные строки без смещения в самих датах.
+        const offset = j.utc_offset_seconds * 1000;
+        const rise = Date.parse(d.sunrise?.[0] + "Z") - offset;
+        const set = Date.parse(d.sunset?.[0] + "Z") - offset;
+        root.sun = rise < set ? { rise: new Date(rise), set: new Date(set) } : null;
+        return true;
+    }
+
+    function saveCache(rawJson) {
+        const payload = JSON.stringify({ loc: root.loc, detectedLoc: root.detectedLoc, ts: Date.now(), data: rawJson });
+        cacheFile.setText(payload);
+    }
+
     // место — из refresh(): сети на старте ещё может не быть, тогда повтор, как у погоды
     Process {
         id: where
+        property bool gotLoc: false
         command: ["curl", "-sf", "--max-time", "10", "https://ipinfo.io/loc"]
-        onExited: if (!root.loc) root.scheduleRetry()
+        onStarted: gotLoc = false
+        onExited: code => { if (code !== 0 && !root.loc) root.scheduleRetry(); }
         stdout: StdioCollector {
             onStreamFinished: {
-                if (!/^-?[\d.]+,-?[\d.]+$/.test(text.trim())) return;
+                if (!/^-?[\d.]+,-?[\d.]+$/.test(text.trim())) {
+                    if (!root.loc) root.scheduleRetry();
+                    return;
+                }
                 const [lat, lon] = text.trim().split(",").map(Number);
+                where.gotLoc = true;
                 root.detectedLoc = root.coordinates(lat, lon);
             }
         }
@@ -102,24 +138,15 @@ Singleton {
                 if (fetch.location !== root.loc || !text.trim()) return;
                 let j;
                 try { j = JSON.parse(text); } catch (e) { root.scheduleRetry(); return; }
-                const c = j?.current, d = j?.daily;
-                if (!c || !d?.time?.length) { root.scheduleRetry(); return; }
-                root.retryStep = 0;
-                root.now = { temp: c.temperature_2m, feels: c.apparent_temperature, code: c.weather_code, wind: c.wind_speed_10m,
-                    windDir: c.wind_direction_10m, gusts: c.wind_gusts_10m, humidity: c.relative_humidity_2m,
-                    pressure: c.surface_pressure, rain: c.precipitation_probability, day: c.is_day === 1 };
-                root.days = d.time.map((t, i) => ({ date: new Date(t), code: d.weather_code[i], max: d.temperature_2m_max[i],
-                    min: d.temperature_2m_min[i], rain: d.precipitation_probability_max[i] }));
-                // Open-Meteo возвращает местные строки без смещения в самих датах.
-                const offset = j.utc_offset_seconds * 1000;
-                const rise = Date.parse(d.sunrise?.[0] + "Z") - offset;
-                const set = Date.parse(d.sunset?.[0] + "Z") - offset;
-                root.sun = rise < set ? { rise: new Date(rise), set: new Date(set) } : null;
+                if (!root.applyForecast(j)) { root.scheduleRetry(); return; }
+                root._cachedAt = Date.now();
+                root.saveCache(j);
             }
         }
     }
 
     onLocChanged: {
+        if (_booting) return;
         now = null;
         days = [];
         sun = null;
@@ -127,7 +154,21 @@ Singleton {
         retry.stop();
         Qt.callLater(refresh);
     }
-    Component.onCompleted: refresh()
+    Component.onCompleted: {
+        cacheFile.waitForJob();
+        let fresh = false;
+        try {
+            const c = JSON.parse(cacheFile.text() || "");
+            const age = Date.now() - (c.ts || 0);
+            if (!manualLoc && !envLoc && c.detectedLoc && age < 6 * 3600 * 1000) detectedLoc = c.detectedLoc;
+            if (c.loc === loc && c.data && age < 25 * 60 * 1000 && applyForecast(c.data)) {
+                _cachedAt = c.ts;
+                fresh = true;
+            }
+        } catch (e) {}
+        _booting = false;
+        if (!fresh) refresh();
+    }
 
     Timer {
         interval: 30 * 60 * 1000

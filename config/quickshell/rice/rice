@@ -14,37 +14,80 @@ cur=$(cat "$state/shell" 2>/dev/null)
 # терминал и приложения в духе шелла: ~/.config/<f> ссылается на term/<f> шелла. starship и fastfetch читают конфиг на каждый
 # запуск, открытые cava (USR1) и btop (USR2) перечитывают по сигналу, gtk — при смене темы (дёргаем туда-обратно),
 # qt (qtengine.colors из ~/.config/qtengine/config.json) — при следующем запуске. Настоящий файл (не ссылку) не трогаем,
-# как и чужую ссылку (stow, свои dotfiles): меняем только пустое место и ссылки на term/ шеллов или копии в $state
+# как и чужую ссылку (stow, свои dotfiles): меняем только пустое место и ссылки на term/ шеллов или копии в $state.
+# На холодном старте (bounce=0) не дёргаем синхронные gsettings и pkill, если ссылки уже указывают куда надо
+roots=
+init_roots() {
+    [ -n "$roots" ] && return 0
+    for d in "$q"/*/term "$state"; do
+        r=$(readlink -f "$d" 2>/dev/null) || continue
+        roots="$roots
+$r"
+    done
+}
 ours() {
     [ -L "$1" ] || { [ ! -e "$1" ]; return; }
-    t=$(readlink -f "$1") || return 0
-    for d in "$q"/*/term "$state"; do
-        r=$(readlink -f "$d") || continue
-        case $t in "$r"/*) return 0 ;; esac
+    t=$(readlink -f "$1" 2>/dev/null) || return 0
+    init_roots
+    old_ifs=$IFS
+    IFS='
+'
+    for r in $roots; do
+        [ -n "$r" ] || continue
+        case $t in "$r"/*) IFS=$old_ifs; return 0 ;; esac
     done
+    IFS=$old_ifs
     return 1
 }
 term() {
+    shname=$1
+    bounce=${2:-0}
+    changed=0
+    gtk_changed=0
     for f in starship.toml fastfetch cava btop gtk-3.0/gtk.css gtk-4.0/gtk.css qtengine.colors; do
-        [ -e "$q/$1/term/$f" ] || continue
-        ours "$HOME/.config/$f" || continue
-        ln -sfn "$q/$1/term/$f" "$HOME/.config/$f"
+        src=$q/$shname/term/$f
+        dst=$HOME/.config/$f
+        [ -e "$src" ] || continue
+        cur_link=$(readlink "$dst" 2>/dev/null || true)
+        # на старте/рестарте не сбрасываем уже актуальные ссылки и сгенерированные копии текущего шелла в $state/$shname/
+        if [ "$cur_link" = "$src" ]; then continue; fi
+        if [ "$bounce" -eq 0 ] && [ "$cur_link" = "$state/$shname/$f" ] && [ -e "$cur_link" ]; then continue; fi
+        ours "$dst" || continue
+        ln -sfn "$src" "$dst"
+        changed=1
+        case $f in gtk-*|qtengine.colors) gtk_changed=1 ;; esac
     done
-    pkill -USR1 -x cava; pkill -USR2 -x btop
-    folders "$1"
-    g=org.gnome.desktop.interface
-    t=$(gsettings get $g gtk-theme)
-    gsettings set $g gtk-theme Adwaita; gsettings set $g gtk-theme "$t"
-    gsettings set $g icon-theme Papirus-Dark; gsettings set $g icon-theme Rice
+    if [ "$bounce" -ne 0 ] || [ "$changed" -ne 0 ]; then
+        pkill -USR1 -x cava 2>/dev/null || true
+        pkill -USR2 -x btop 2>/dev/null || true
+    fi
+    icon_changed=0
+    folders "$shname" && icon_changed=1 || true
+    if command -v gsettings >/dev/null 2>&1; then
+        g=org.gnome.desktop.interface
+        if [ "$bounce" -ne 0 ] || [ "$gtk_changed" -ne 0 ]; then
+            t=$(gsettings get $g gtk-theme 2>/dev/null || true)
+            if [ -n "$t" ]; then
+                gsettings set $g gtk-theme Adwaita
+                gsettings set $g gtk-theme "$t"
+            fi
+        fi
+        if [ "$bounce" -ne 0 ] || [ "$icon_changed" -ne 0 ]; then
+            gsettings set $g icon-theme Papirus-Dark
+            gsettings set $g icon-theme Rice
+        fi
+    fi
 }
 
 # папки в цвет шелла (term/folders: grey, carmine… — цвета Papirus): тема значков Rice поверх Papirus-Dark, где folder-*/user-*
-# ссылаются на нужный цвет — то же, что делает papirus-folders, только у себя в ~/.local/share и без sudo. Её же берёт qtengine
+# ссылаются на нужный цвет — то же, что делает papirus-folders, только у себя в ~/.local/share и без sudo. Её же берёт qtengine.
+# Возвращает 0 только если тема была пересобрана (1 — уже актуальна или Papirus-Dark отсутствует)
 folders() {
-    c=$(cat "$q/$1/term/folders" 2>/dev/null) || return 0
+    c=$(cat "$q/$1/term/folders" 2>/dev/null) || return 1
     d=${XDG_DATA_HOME:-$HOME/.local/share}/icons/Rice
     p=/usr/share/icons/Papirus-Dark
-    [ "$(cat "$d/color" 2>/dev/null)" = "$c" ] && return 0
+    [ -d "$p" ] || return 1
+    [ "$(cat "$d/color" 2>/dev/null)" = "$c" ] && return 1
     rm -rf "$d"
     dirs=; secs=
     for s in 22x22 24x24 32x32 48x48 64x64; do
@@ -64,11 +107,12 @@ Type=Fixed
     done
     printf '[Icon Theme]\nName=Rice\nComment=Papirus-Dark, folders in %s (rice)\nInherits=Papirus-Dark,breeze-dark,hicolor\nDirectories=%s\n%s' "$c" "$dirs" "$secs" > "$d/index.theme"
     echo "$c" > "$d/color"
+    return 0
 }
 
 # погасить все экземпляры шелла и дождаться: qs kill гасит один, а лишние копии рисуют всё дважды и держат dbus-имена
 # (уведомления, трей) — новый шелл их не получит
-pids() { qs list --all 2>/dev/null | awk -v p="$q/$1/shell.qml" '$1 == "Process" { pid = $3 } $1 == "Config" && $3 == p { print pid }'; }
+pids() { qs list --all 2>/dev/null | awk -v p="$q/$1/shell.qml" '$1 == "Process" { pid = $3 } $1 == "Config" { sub(/^[^:]*:[[:space:]]*/, ""); if ($0 == p) print pid }'; }
 stop() {
     pids=$(pids "$1")
     [ -n "$pids" ] || return 0
@@ -84,9 +128,9 @@ stop() {
 
 case $1 in
     "") echo "$cur" ;;
-    list) for f in "$q"/*/rice.json; do basename "$(dirname "$f")"; done ;;
-    start) [ -n "$(pids "$cur")" ] && exit 0; mkdir -p "$state"; term "$cur"; exec qs -p "$q/$cur" -d ;;
-    restart) term "$cur"; stop "$cur"; hyprctl reload >/dev/null; exec qs -p "$q/$cur" -d ;; # reload снимает и залипшую плашку ошибок hypr
+    list) for f in "$q"/*/rice.json; do [ -f "$f" ] || continue; d=${f%/rice.json}; echo "${d##*/}"; done ;;
+    start) [ -n "$(pids "$cur")" ] && exit 0; mkdir -p "$state"; term "$cur" 0; exec qs -p "$q/$cur" -d ;;
+    restart) term "$cur" 0; stop "$cur"; hyprctl reload >/dev/null; exec qs -p "$q/$cur" -d ;; # reload снимает и залипшую плашку ошибок hypr
     kill) stop "$cur" ;;
     switch)
         [ -f "$q/$2/rice.json" ] || { echo "rice: no shell \"$2\"" >&2; exit 1; }
@@ -94,7 +138,7 @@ case $1 in
         echo "$2" > "$state/shell"
         stop "$cur"
         hyprctl reload >/dev/null # снять вид прошлого шелла: новый накладывает свой поверх конфига hypr
-        term "$2"
+        term "$2" 1
         exec qs -p "$q/$2" -d ;;
     lock) pgrep -f '^qs .*/lock[.]qml' >/dev/null || exec qs -p "$q/$cur/lock.qml" ;;
     *) sed -n '2,8s/^# //p' "$0"; exit 1 ;;
