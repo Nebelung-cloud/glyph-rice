@@ -5,21 +5,15 @@ import Quickshell
 import Quickshell.Hyprland
 import "bar"
 import "buds"
-import "cal"
-import "charms"
-import "clip"
 import "deck"
 import "glyph"
 import "home"
-import "launcher"
 import "note"
-import "power"
 import "prefs"
 import "quick"
 import "settings"
 import "shot"
 import "vpn"
-import "wall"
 
 // glyph: rice в духе nothing os. Дом на обоях, бар, лаунчер, быстрые настройки,
 // Glyph-полосы по краям вместо OSD, остров уведомлений, меню питания, настройки, deck (дашборд снизу), буфер обмена, чары (эмодзи и символы), скриншоты, vpn, обои. Блокировка — отдельный процесс (lock.qml).
@@ -27,25 +21,29 @@ import "wall"
 ShellRoot {
     id: shell
 
-    Launcher { id: launcher }
+    // тяжёлые и редкие попапы грузятся по URL через LazyLoader только при открытии (charms.js 286 KB и т.п. не парсятся на старте)
+    // и выгружаются после закрытия — 0 MB удержанной памяти и текстур в простое
+    LazyPanel { id: launcher; url: "launcher/Launcher.qml"; unloadDelay: 60000 }
     Quick {
         id: quick
         onPowerRequested: power.open()
         onSettingsRequested: prefs.open()
         onPortalRequested: vpn.requestSignIn()
     }
-    Power { id: power }
+    LazyPanel { id: power; url: "power/Power.qml" }
     Prefs { id: prefs; onWallRequested: walls.open() }
     Glyph {}
     Buds {}
-    Cal { id: cal }
-    Clip { id: clip }
-    Note { id: note }
-    Charms { id: charms }
+    LazyPanel { id: cal; url: "cal/Cal.qml" }
+    LazyPanel { id: clip; url: "clip/Clip.qml" }
+    NoteReminders { id: noteReminders }
+    LazyPanel { id: note; url: "note/Note.qml"; keepAlive: !!(item?.busy) }
+    Binding { target: note.item; property: "reminders"; value: noteReminders; when: !!note.item }
+    LazyPanel { id: charms; url: "charms/Charms.qml" }
     Deck { id: deck }
     Shot { id: shot }
-    Vpn { id: vpn; wifiNetwork: quick.net }
-    Walls { id: walls }
+    Vpn { id: vpn; wifiNetwork: Sys.wifiNet }
+    LazyPanel { id: walls; url: "wall/Walls.qml" }
 
     Variants {
         model: Quickshell.screens
@@ -62,7 +60,7 @@ ShellRoot {
                 visible: Theme.scr(s.modelData.name, "bar")
                 onMarkClicked: launcher.toggle()
                 onTrayClicked: quick.toggle()
-                onPowerClicked: power.visible ? power.close() : power.open()
+                onPowerClicked: power.toggle()
                 onClockClicked: cal.toggle()
             }
         }
@@ -157,7 +155,7 @@ ShellRoot {
     Shortcut { name: "ward"; description: "quick settings"; onPressed: quick.toggle() } // Super+N у demonshot — те же тумблеры
     Shortcut { name: "settings"; description: "settings"; onPressed: prefs.toggle() }
     Shortcut { name: "keyboardLocks"; description: "refresh Caps Lock and Num Lock"; onReleased: if (Theme.state.notifyCapsLock || Theme.state.notifyNumLock) Sys.refreshKeyboard() }
-    Shortcut { name: "power"; description: "power menu"; onPressed: power.visible ? power.close() : power.open() }
+    Shortcut { name: "power"; description: "power menu"; onPressed: power.toggle() }
     Shortcut { name: "shot"; description: "screenshot"; onPressed: shot.open() }
     Shortcut { name: "pact"; description: "vpn: clash verge"; onPressed: vpn.toggle() }
     Shortcut { name: "clip"; description: "clipboard"; onPressed: clip.toggle() }
@@ -167,4 +165,60 @@ ShellRoot {
     Shortcut { name: "game"; description: "game mode"; onPressed: Rules.store.game = !Rules.store.game }
 
     component Shortcut: GlobalShortcut { appid: "shell" }
+
+    // обёртка над URL-LazyLoader: подгружает попап по первому открытию и выгружает через unloadDelay после скрытия
+    component LazyPanel: Scope {
+        id: lp
+        required property string url
+        property bool keepAlive: false
+        property int unloadDelay: 350
+        property bool loaded: false
+        property string pending: ""
+        readonly property var item: loader.item
+        readonly property bool visible: !!loader.item?.visible
+
+        function open() {
+            unloadT.stop();
+            if (loader.item) { loader.item.open(); return; }
+            pending = "open";
+            loaded = true;
+        }
+        function close() {
+            pending = "";
+            if (loader.item) loader.item.close();
+        }
+        function toggle() {
+            unloadT.stop();
+            if (loader.item) { loader.item.toggle(); return; }
+            pending = "open";
+            loaded = true;
+        }
+        function maybeUnload() {
+            if (loader.item && !loader.item.visible && !lp.pending && !lp.keepAlive) unloadT.restart();
+            else unloadT.stop();
+        }
+        onKeepAliveChanged: maybeUnload()
+
+        LazyLoader {
+            id: loader
+            active: lp.loaded
+            source: Qt.resolvedUrl(lp.url)
+            onItemChanged: {
+                if (item && lp.pending === "open") {
+                    lp.pending = "";
+                    item.open();
+                }
+            }
+        }
+        Connections {
+            target: loader.item
+            ignoreUnknownSignals: true
+            function onVisibleChanged() { lp.maybeUnload(); }
+        }
+        Timer {
+            id: unloadT
+            interval: lp.unloadDelay
+            onTriggered: if (loader.item && !loader.item.visible && !lp.pending && !lp.keepAlive) lp.loaded = false
+        }
+    }
 }

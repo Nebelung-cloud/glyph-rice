@@ -13,7 +13,7 @@ PanelWindow {
 
     property int sel: 2
     readonly property var items: [
-        ["LOCK", () => Quickshell.execDetached([Quickshell.env("HOME") + "/.config/quickshell/rice/rice", "lock"])],
+        ["LOCK", () => Quickshell.execDetached([Quickshell.shellPath("../rice/rice"), "lock"])],
         ["SLEEP", () => Quickshell.execDetached(["systemctl", "suspend"])],
         ["SHUT DOWN", () => Quickshell.execDetached(["systemctl", "poweroff"])],
         ["REBOOT", () => Quickshell.execDetached(["systemctl", "reboot"])],
@@ -26,6 +26,7 @@ PanelWindow {
         visible = true;
     }
     function close() { visible = false; }
+    function toggle() { visible ? close() : open(); }
     function accept() {
         close();
         items[sel][1]();
@@ -77,12 +78,22 @@ PanelWindow {
                         radius: 15
                         color: Theme.accent
                     }
-                    Num {
-                        text: it.modelData[0]
-                        font.pixelSize: it.on ? 168 : 66
-                        color: it.on ? Theme.fg : Theme.mute
-                        Behavior on font.pixelSize { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
-                        Behavior on color { ColorAnimation { duration: Theme.t } }
+                    // scale вместо анимации font.pixelSize: без перерисовки Doto-глифов на каждом из 42 кадров
+                    Item {
+                        width: word.implicitWidth * word.scale
+                        height: it.on ? 150 : 62
+                        Behavior on height { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Num {
+                            id: word
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: it.modelData[0]
+                            font.pixelSize: 168
+                            transformOrigin: Item.Left
+                            scale: it.on ? 1 : 66 / 168
+                            color: it.on ? Theme.fg : Theme.mute
+                            Behavior on scale { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                            Behavior on color { ColorAnimation { duration: Theme.t } }
+                        }
                     }
                     HoverHandler { onHoveredChanged: if (hovered) root.sel = it.index }
                     TapHandler { onTapped: { root.sel = it.index; root.accept(); } }
