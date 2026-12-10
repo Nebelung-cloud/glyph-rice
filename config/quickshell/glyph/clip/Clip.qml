@@ -170,6 +170,8 @@ PanelWindow {
     FileView {
         id: heldFile
         path: Quickshell.statePath("clip-held")
+        blockLoading: true
+        atomicWrites: true
         printErrors: false
         onLoaded: root.held = text().split("\n").filter(l => l)
     }

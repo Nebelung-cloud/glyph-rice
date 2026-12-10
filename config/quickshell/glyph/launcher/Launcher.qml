@@ -183,6 +183,7 @@ PanelWindow {
     FileView {
         id: usesFile
         path: Quickshell.statePath("launcher-uses.json")
+        blockLoading: true
         atomicWrites: true
         printErrors: false
         onLoaded: try { root.uses = JSON.parse(text()); } catch (e) {}
