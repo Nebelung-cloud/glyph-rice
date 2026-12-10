@@ -21,17 +21,38 @@ import "vpn"
 ShellRoot {
     id: shell
 
-    // тяжёлые и редкие попапы грузятся по URL через LazyLoader только при открытии (charms.js 286 KB и т.п. не парсятся на старте)
-    // и выгружаются после закрытия — 0 MB удержанной памяти и текстур в простое
+    // все попапы грузятся по URL через LazyLoader только при открытии (Prefs 1.8k LOC, charms.js 286 KB, Shot+Editor,
+    // Quick и т.д. не парсятся на старте) и выгружаются после закрытия — 0 MB удержанной памяти и текстур в простое
     LazyPanel { id: launcher; url: "launcher/Launcher.qml"; unloadDelay: 60000 }
-    Quick {
+    LazyPanel {
         id: quick
-        onPowerRequested: power.open()
-        onSettingsRequested: prefs.open()
-        onPortalRequested: vpn.requestSignIn()
+        url: "quick/Quick.qml"
+        unloadDelay: 15000
+        property var peekTarget: null
+        function peek(targetScreen) {
+            unloadT.stop();
+            if (item) { item.peek(targetScreen); return; }
+            peekTarget = targetScreen;
+            pending = "peek";
+            loaded = true;
+        }
+    }
+    Connections {
+        target: quick.item
+        ignoreUnknownSignals: true
+        function onPowerRequested() { power.open(); }
+        function onSettingsRequested() { prefs.open(); }
+        function onPortalRequested() { vpn.requestSignIn(); }
     }
     LazyPanel { id: power; url: "power/Power.qml" }
-    Prefs { id: prefs; onWallRequested: walls.open() }
+    property int lastPrefsSel: 0
+    LazyPanel { id: prefs; url: "prefs/Prefs.qml"; keepAlive: !!(item?.authorizing) }
+    Connections {
+        target: prefs.item
+        ignoreUnknownSignals: true
+        function onWallRequested() { walls.open(); }
+        function onSelChanged() { if (prefs.item) shell.lastPrefsSel = prefs.item.sel; }
+    }
     Glyph {}
     Buds {}
     LazyPanel { id: cal; url: "cal/Cal.qml" }
@@ -41,7 +62,7 @@ ShellRoot {
     Binding { target: note.item; property: "reminders"; value: noteReminders; when: !!note.item }
     LazyPanel { id: charms; url: "charms/Charms.qml" }
     Deck { id: deck }
-    Shot { id: shot }
+    LazyPanel { id: shot; url: "shot/Shot.qml"; keepAlive: !!(item?.visible) }
     Vpn { id: vpn; wifiNetwork: Sys.wifiNet }
     LazyPanel { id: walls; url: "wall/Walls.qml" }
 
@@ -54,7 +75,7 @@ ShellRoot {
             // бар и дом можно снять с экрана (настройки → display), обои остаются. Здесь, а не в окне: visible от своего
             // screen — петля (окно пересоздаётся, screen меняется)
             Home { screen: s.modelData; enabled: Theme.scr(s.modelData.name, "home") }
-            Hot { screen: s.modelData; onTriggered: quick.peek() }
+            Hot { screen: s.modelData; suppressed: quick.visible; onTriggered: targetScreen => quick.peek(targetScreen) }
             Bar {
                 screen: s.modelData
                 visible: Theme.scr(s.modelData.name, "bar")
@@ -204,9 +225,14 @@ ShellRoot {
             active: lp.loaded
             source: Qt.resolvedUrl(lp.url)
             onItemChanged: {
-                if (item && lp.pending === "open") {
+                if (!item) return;
+                if (lp === prefs && item.sel !== undefined) item.sel = shell.lastPrefsSel;
+                if (lp.pending === "open") {
                     lp.pending = "";
                     item.open();
+                } else if (lp.pending === "peek") {
+                    lp.pending = "";
+                    item.peek(lp.peekTarget);
                 }
             }
         }

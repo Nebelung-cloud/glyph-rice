@@ -37,16 +37,20 @@ PanelWindow {
     // круглые виджеты дома, остальные — квадрат 40. ponytail: ram/gpu/disk/battery — догадка (кольца); решит Home — поправить
     readonly property var rounds: ["weather", "cpu", "ram", "gpu", "disk", "battery", "buds", "cava"]
 
+    readonly property bool authorizing: region.authorizing
     // ---- открытие: сам себе анимация (у слоёв glyph в hypr no_anim). Раздел помнится между открытиями ----
     property bool shown: false
     property real t: shown ? 1 : 0
     Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
     function open() {
+        Rules.ensureMonitors();
+        Rules.ensureHibernate();
         pickMon = Hyprland.focusedMonitor?.name ?? "";
         shown = true;
         stage.forceActiveFocus();
     }
     function close() {
+        if (nameSave.running) { nameSave.stop(); Theme.state.name = name.text; }
         search.visible = false;
         shown = false;
     }
@@ -136,12 +140,18 @@ PanelWindow {
     // имя и подпись текущего шелла — из его rice.json (тот же, что рисует приложение Rice)
     property var meta: ({})
     FileView { path: Quickshell.shellPath("rice.json"); onLoaded: try { root.meta = JSON.parse(text()); } catch (e) {} }
-    // «switch shell» — только когда есть из чего выбирать: другие шеллы, папки с rice.json рядом (Demon's Shot…)
+    // «switch shell» — читаем только при визите во вкладку SHELL (а не при каждом Super+I)
     property int shells: 1
+    property bool shellsRead: false
     Process {
-        running: root.visible
-        command: [Quickshell.env("HOME") + "/.config/quickshell/rice/rice", "list"]
-        stdout: StdioCollector { onStreamFinished: root.shells = text.trim().split("\n").length }
+        running: root.visible && root.sel === 14 && !root.shellsRead
+        command: [Quickshell.shellPath("../rice/rice"), "list"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.shellsRead = true;
+                root.shells = text.trim().split("\n").filter(Boolean).length;
+            }
+        }
     }
 
     // Диалог polkit — обычное окно, ему нужны экран и клавиатура.
@@ -199,12 +209,24 @@ PanelWindow {
                         radius: 13
                         color: name.activeFocus ? Theme.fg : Theme.accent
                     }
-                    Num {
-                        text: word.modelData
-                        font.pixelSize: word.on ? (word.modelData === "NOTIFICATIONS" ? 72 : 112) : 46
-                        color: word.on ? Theme.fg : Theme.mute
-                        Behavior on font.pixelSize { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
-                        Behavior on color { ColorAnimation { duration: Theme.t } }
+                    // scale вместо анимации font.pixelSize: без перерисовки Doto на каждом кадре
+                    Item {
+                        readonly property real bigPx: word.modelData === "NOTIFICATIONS" ? 72 : 112
+                        readonly property real sc: word.on ? 1 : 46 / bigPx
+                        width: wordTxt.implicitWidth * wordTxt.scale
+                        height: word.on ? (word.modelData === "NOTIFICATIONS" ? 66 : 98) : 42
+                        Behavior on height { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Num {
+                            id: wordTxt
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: word.modelData
+                            font.pixelSize: parent.bigPx
+                            transformOrigin: Item.Left
+                            scale: parent.sc
+                            color: word.on ? Theme.fg : Theme.mute
+                            Behavior on scale { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                            Behavior on color { ColorAnimation { duration: Theme.t } }
+                        }
                     }
                     TapHandler { onTapped: root.go(word.index) }
                 }
@@ -834,7 +856,9 @@ PanelWindow {
                             color: Theme.fg
                             selectionColor: Theme.s3
                             clip: true
-                            onTextEdited: Theme.state.name = text
+                            onTextEdited: nameSave.restart()
+                            onEditingFinished: { nameSave.stop(); if (Theme.state.name !== text) Theme.state.name = text; }
+                            Timer { id: nameSave; interval: 300; onTriggered: if (Theme.state.name !== name.text) Theme.state.name = name.text }
                             cursorDelegate: Rectangle {
                                 width: 2
                                 color: name.activeFocus ? Theme.accent : "transparent"
@@ -973,7 +997,7 @@ PanelWindow {
                 else if (hot === sw) hot = null;
             }
 
-            Desk { p: tint.p }
+            Desk { p: tint.p; active: root.visible && tint.visible }
 
             Row {
                 spacing: 24
@@ -1008,11 +1032,11 @@ PanelWindow {
                             border { width: Theme.wall ? 0 : 1; color: Theme.s3 }
                             Image {
                                 anchors.fill: parent
-                                source: visible ? Theme.url(Theme.wallSrc(Theme.wall)) : "" // не видно — без текстуры
+                                source: root.visible && visible ? Theme.url(Theme.wallSrc(Theme.wall)) : "" // не видно — без текстуры
                                 fillMode: Image.PreserveAspectCrop
                                 sourceSize: Qt.size(336, 210)
                                 asynchronous: true
-                                layer.enabled: true
+                                layer.enabled: root.visible && visible
                                 layer.effect: Dm { step: 4 }
                             }
                             Lb { visible: !Theme.wall; anchors.centerIn: parent; px: 10; text: "no wallpaper" }
@@ -1552,7 +1576,7 @@ PanelWindow {
                 Item {
                     width: 260
                     height: 260
-                    Ring { anchors.fill: parent; n: 16; dot: 14; f: 1 }
+                    Ring { anchors.fill: parent; n: 16; dot: 14; f: 1; animate: false }
                     Rectangle { anchors.centerIn: parent; width: 52; height: 52; radius: 26; color: Theme.fg }
                 }
                 Column {
