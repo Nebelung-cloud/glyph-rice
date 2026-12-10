@@ -26,10 +26,32 @@ Rectangle {
     FontLoader { id: doto; source: "fonts/Doto[ROND,wght].ttf" }
     FontLoader { id: grotesk; source: "fonts/SpaceGrotesk-Regular.otf" }
     FontLoader { id: mono; source: "fonts/SpaceMono-Regular.ttf" }
+    FontMetrics { id: monoMetrics; font { family: mono.name; pixelSize: 12 } }
 
-    property date now: new Date()
+    property int sec: 0
+    property string clockHour: ""
+    property string clockMin: ""
+    property string dateText: ""
+    property int _lastMin: -1
+    property int _lastDay: -1
     property bool blink: true
-    Timer { running: true; repeat: true; interval: 500; onTriggered: { root.blink = !root.blink; root.now = new Date(); } }
+    function syncClock() {
+        const d = new Date();
+        const s = d.getSeconds();
+        if (s !== sec) sec = s;
+        const m = d.getHours() * 60 + d.getMinutes();
+        if (m !== _lastMin) {
+            _lastMin = m;
+            clockHour = config.boolValue("clock24") ? Qt.formatTime(d, "hh") : String(d.getHours() % 12 || 12);
+            clockMin = Qt.formatTime(d, "mm");
+        }
+        const day = d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate();
+        if (day !== _lastDay) {
+            _lastDay = day;
+            dateText = Qt.locale("en_US").toString(d, "ddd · d MMM");
+        }
+    }
+    Timer { running: true; repeat: true; interval: 500; onTriggered: { root.blink = !root.blink; root.syncClock(); } }
 
     // ---- включение: шаги по очереди ----
     property real knurl: 0 // насечка: доля обойдённого круга
@@ -116,24 +138,21 @@ Rectangle {
         user.text = names.itemAt(ui).name;
     }
     Component.onCompleted: {
+        syncClock();
         if (!user.text && names.count) user.text = names.itemAt(ui).name; // sddm не запомнил последнего — первый из списка
         (user.text ? pwd : user).forceActiveFocus();
     }
 
-    property bool queued: false
     property string msg // что сказал pam: «заблокирован после 3 попыток» у faillock
     function login() {
         if (busy || ok) return;
         const who = user.text.trim();
         if (!who) { user.forceActiveFocus(); return; }
-        if (step < 4) { queued = true; return; } // Enter во время самотеста — войдём, как только он кончится
-        queued = false;
         busy = true;
         fail = false;
         msg = "";
         sddm.login(who, pwd.text, si);
     }
-    onStepChanged: if (step === 4 && queued) login()
     Connections {
         target: sddm
         function onLoginFailed() { root.busy = false; root.fail = true; pwd.text = ""; denied.restart(); }
@@ -160,8 +179,7 @@ Rectangle {
         property int hov: 0 // сколько букв под мышью: уход с одной и приход на соседнюю приходят в любом порядке
         signal hit
         readonly property string up: text.toUpperCase()
-        FontMetrics { id: fm; font { family: mono.name; pixelSize: arc.px } }
-        readonly property real adv: fm.advanceWidth("M") + px * 0.14
+        readonly property real adv: monoMetrics.advanceWidth("M") * (px / 12) + px * 0.14
         Repeater {
             model: arc.up.split("")
             Text {
@@ -172,18 +190,21 @@ Rectangle {
                 y: -arc.r * Math.cos(b * Math.PI / 180) - height / 2
                 rotation: b
                 text: modelData
+                textFormat: Text.PlainText
                 font { family: mono.name; pixelSize: arc.px }
                 color: arc.button && arc.hov > 0 ? root.fg : arc.color
-                MouseArea {
+                Loader {
+                    active: arc.button
                     x: (parent.width - arc.adv) / 2
                     y: -8
                     width: arc.adv
                     height: parent.height + 16
-                    enabled: arc.button
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onContainsMouseChanged: arc.hov += containsMouse ? 1 : -1
-                    onClicked: arc.hit()
+                    sourceComponent: MouseArea {
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onContainsMouseChanged: arc.hov += containsMouse ? 1 : -1
+                        onClicked: arc.hit()
+                    }
                 }
             }
         }
@@ -242,14 +263,14 @@ Rectangle {
                     model: 240
                     Polar {
                         required property int index
-                        // насколько фронт ушёл дальше этой риски: фронт обходит видимую половину от левого края до правого
-                        readonly property real d: root.knurl - ((index * 1.5 + root.rot) % 360 + 450) % 360 / 180
+                        // после knurl >= 1 не читаем root.rot — при вращении диска 240 рисок не пересчитываются
+                        readonly property real d: root.knurl >= 1 ? 1 : root.knurl - ((index * 1.5 + root.rot) % 360 + 450) % 360 / 180
                         a: index * 1.5
                         r: 760
                         width: 2.5
                         height: 22
-                        visible: d >= 0 || root.knurl >= 1
-                        color: d < 0.06 && root.knurl < 1 ? root.fg : root.mute
+                        visible: root.knurl >= 1 || d >= 0
+                        color: root.knurl >= 1 ? root.mute : (d < 0.06 ? root.fg : root.mute)
                     }
                 }
                 Repeater {
@@ -367,7 +388,7 @@ Rectangle {
                     height: 5
                     radius: 2.5
                     opacity: root.knurl
-                    color: index === root.now.getSeconds() ? root.fg : index < root.now.getSeconds() ? root.mute : root.s2
+                    color: index === root.sec ? root.fg : index < root.sec ? root.mute : root.s2
                 }
             }
 
@@ -399,26 +420,37 @@ Rectangle {
                 x: -width / 2
                 y: -262
                 opacity: root.face
-                Repeater {
-                    // "h" без AP в формате у Qt всё равно 0…23 — 12-часовое считаем сами
-                    model: [config.boolValue("clock24") ? Qt.formatTime(root.now, "hh") : String(root.now.getHours() % 12 || 12), ":", Qt.formatTime(root.now, "mm")]
-                    Text {
-                        required property string modelData
-                        required property int index
-                        text: modelData
-                        font { family: doto.name; pixelSize: 130; weight: Font.Black; variableAxes: ({ "ROND": 100, "wght": 900 }) }
-                        topPadding: -0.175 * font.pixelSize
-                        bottomPadding: topPadding
-                        color: root.fg
-                        opacity: index === 1 && !root.blink ? 0.2 : 1
-                    }
+                Text {
+                    text: root.clockHour
+                    textFormat: Text.PlainText
+                    font { family: doto.name; pixelSize: 130; weight: Font.Black; variableAxes: ({ "ROND": 100, "wght": 900 }) }
+                    topPadding: -0.175 * font.pixelSize
+                    bottomPadding: topPadding
+                    color: root.fg
+                }
+                Text {
+                    text: ":"
+                    textFormat: Text.PlainText
+                    font { family: doto.name; pixelSize: 130; weight: Font.Black; variableAxes: ({ "ROND": 100, "wght": 900 }) }
+                    topPadding: -0.175 * font.pixelSize
+                    bottomPadding: topPadding
+                    color: root.fg
+                    opacity: root.blink ? 1 : 0.2
+                }
+                Text {
+                    text: root.clockMin
+                    textFormat: Text.PlainText
+                    font { family: doto.name; pixelSize: 130; weight: Font.Black; variableAxes: ({ "ROND": 100, "wght": 900 }) }
+                    topPadding: -0.175 * font.pixelSize
+                    bottomPadding: topPadding
+                    color: root.fg
                 }
             }
             Lb {
                 x: -width / 2
                 y: -128
                 px: 12
-                text: Qt.locale("en_US").toString(root.now, "ddd · d MMM")
+                text: root.dateText
                 opacity: root.face
             }
 

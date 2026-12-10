@@ -1,20 +1,42 @@
 #!/usr/bin/env python3
 # cava точками, как Glyph Matrix у Nothing: терминальный cava рисует только столбики, поэтому берём у него
 # сырые числа (raw) и сами печатаем матрицу «●». Звук и сглаживание — из config рядом. Выход — Ctrl+C
-import configparser, os, shutil, subprocess, sys, tempfile
+import configparser, os, shutil, signal, subprocess, sys, tempfile
 
 CONFIG = os.path.join(os.path.dirname(os.path.realpath(__file__)), "config")
-ON, OFF = "●", "\x1b[90m●\x1b[39m"  # погашенная — серым color8 темы (в светлой он светлый), как светодиод выключенной матрицы
+resized = False
+
+
+def _on_winch(_signum, _frame):
+    global resized
+    resized = True
+
+
+def render_row(values, threshold):
+    # склеиваем подряд идущие погашенные/горящие точки в один SGR-переход (~75% меньше escape-байт)
+    out = []
+    cur_dim = False
+    for i, h in enumerate(values):
+        dim = h < threshold
+        if dim != cur_dim:
+            out.append("\x1b[90m" if dim else "\x1b[39m")
+            cur_dim = dim
+        out.append(" ●" if i else "●")
+    if cur_dim:
+        out.append("\x1b[39m")
+    return "".join(out)
 
 
 def run(cols, rows):
+    global resized
+    resized = False
     cfg = configparser.ConfigParser(interpolation=None, strict=False)
     cfg.read(CONFIG)
     cfg.remove_section("output")
     cfg.read_dict({
         # точка + пробел: клетка терминала вдвое уже строки, так сетка выходит квадратной
         # чётное: стерео cava (по умолчанию) нечётное число столбиков не берёт
-        "general": {"bars": str(cols // 4 * 2)},
+        "general": {"bars": str(max(2, cols // 4 * 2))},
         "output": {"method": "raw", "raw_target": "/dev/stdout", "data_format": "ascii",
                    "ascii_max_range": str(rows), "bar_delimiter": "59", "frame_delimiter": "10"},
     })
@@ -23,16 +45,20 @@ def run(cols, rows):
         f.flush()
         with subprocess.Popen(["cava", "-p", f.name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as p:
             sys.stdout.write("\x1b[2J")  # окно уменьшили — без этого справа и снизу остался бы старый кадр
+            prev = None
             for line in p.stdout:
-                if shutil.get_terminal_size() != (cols, rows):
+                if resized:
                     p.terminate()
                     return True  # окно поменялось — заново под новый размер
                 try:
                     v = [int(x) for x in line.strip().split(";") if x]
                 except ValueError:
                     continue  # перед ошибкой cava пишет в stdout заголовок окна (\e]0;cava\a) — не кадр, ошибка будет ниже
-                rows_out = (" ".join(ON if h >= r else OFF for h in v) for r in range(rows, 0, -1))
-                sys.stdout.write("\x1b[H" + "\n".join(rows_out))
+                if v == prev:
+                    continue  # тишина / одинаковый кадр — не пишем в TTY
+                prev = v
+                rows_out = "\n".join(render_row(v, r) for r in range(rows, 0, -1))
+                sys.stdout.write("\x1b[?2026h\x1b[H" + rows_out + "\x1b[?2026l")
                 sys.stdout.flush()
             sys.exit(p.stderr.read() or None)  # cava упал — покажем почему, когда вернём экран
 
@@ -40,6 +66,7 @@ def run(cols, rows):
 if sys.argv[1:]:
     os.execvp("cava", ["cava", *sys.argv[1:]])  # с флагами (cava -v, -p …) — обычный cava
 
+signal.signal(signal.SIGWINCH, _on_winch)
 sys.stdout.write("\x1b[?1049h\x1b[?25l")  # свой экран, без курсора
 try:
     while run(*shutil.get_terminal_size()):
