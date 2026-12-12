@@ -62,6 +62,35 @@ PanelWindow {
         screenH: stage.height
     }
 
+    // подсветка сетки под курсором: только над пустым фоном (не над виджетами), только без обоев.
+    // Шейдер — не на весь экран, а квадратом вокруг курсора: дом перерисовывается часто, полноэкранный проход был бы дорог
+    HoverHandler { id: hover }
+    readonly property bool bare: Theme.state.grid && !root.covered && Theme.wallSrc(Theme.scr(root.screen?.name, "wall")) === ""
+    readonly property bool overBg: {
+        if (!hover.hovered) return false;
+        const p = stage.mapFromItem(null, hover.point.position.x, hover.point.position.y);
+        return stage.childAt(p.x, p.y) === null;
+    }
+    ShaderEffect {
+        id: glow
+        readonly property real box: 2 * 230 * Theme.s
+        width: box; height: box
+        x: Math.round(mouse.x - box / 2)
+        y: Math.round(mouse.y - box / 2)
+        visible: root.bare && strength > 0.001
+        fragmentShader: Qt.resolvedUrl("../components/shaders/hover.frag.qsb")
+        readonly property size size: Qt.size(width, height)
+        readonly property point origin: Qt.point(x, y) // где квадрат на экране — чтобы сетка совпадала с Back
+        property point mouse: hover.point.position
+        Behavior on mouse { enabled: glow.strength > 0.01; PropertyAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        readonly property real pitch: 32 * Theme.s
+        readonly property real dotR: 1.5 * Theme.s
+        property real radius: (root.overBg ? 220 : 120) * Theme.s
+        Behavior on radius { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+        property real strength: root.overBg && root.bare ? 1 : 0
+        Behavior on strength { NumberAnimation { duration: 600; easing.type: Easing.InOutSine } }
+    }
+
     Stage {
         id: stage
         visible: !root.covered
