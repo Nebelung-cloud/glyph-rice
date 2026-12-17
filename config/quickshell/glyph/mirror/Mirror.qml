@@ -43,7 +43,75 @@ PanelWindow {
         ? selected : preferredIndex(devices.videoInputs, -1)
     Connections {
         target: devices
-        function onVideoInputsChanged() { root.selected = -1; }
+        function onVideoInputsChanged() { root.selected = -1; root.restart(); }
+    }
+
+    // Prefer detail at a usable frame rate. Avoid opening a 4K stream for a small preview.
+    function bestFormat(formats) {
+        let best = null, score = -1;
+        for (const f of formats) {
+            const w = f.resolution.width, h = f.resolution.height;
+            if (w <= 0 || h <= 0 || Math.max(w, h) > 1920 || Math.min(w, h) > 1080) continue;
+            const fps = f.maxFrameRate;
+            if (fps < 15) continue;
+            const rank = (fps >= 24 ? 3000000 : 0) + w * h + Math.min(fps, 60);
+            if (rank > score) { score = rank; best = f; }
+        }
+        return best;
+    }
+
+    property cameraFormat automaticFormat
+    property bool customFormat: false
+    property bool waiting: false
+    property bool failed: false
+    function restart() {
+        startLater.stop();
+        watchdog.stop();
+        waiting = false;
+        failed = false;
+        cam.stop();
+        if (typeof preview.clearOutput === "function") preview.clearOutput();
+        if (visible && index >= 0) startLater.start();
+    }
+    onVisibleChanged: restart()
+    onIndexChanged: if (visible) restart()
+    Timer {
+        id: startLater
+        interval: 1
+        onTriggered: {
+            if (!root.visible || root.index < 0) return;
+            const device = devices.videoInputs[root.index];
+            cam.cameraDevice = device;
+            const format = root.bestFormat(device.videoFormats);
+            root.startStream(format);
+        }
+    }
+    function startStream(format) {
+        customFormat = !!format;
+        cam.cameraFormat = format || automaticFormat;
+        console.info("Mirror camera:", cam.cameraDevice.description,
+                     format ? format.resolution.width + "x" + format.resolution.height + " up to " + format.maxFrameRate + " fps" : "automatic");
+        waiting = true;
+        watchdog.restart();
+        cam.start();
+    }
+    Connections {
+        target: preview.videoSink
+        enabled: root.waiting
+        function onVideoFrameChanged() {
+            root.waiting = false;
+            watchdog.stop();
+        }
+    }
+    Timer {
+        id: watchdog
+        interval: 4000
+        onTriggered: {
+            root.waiting = false;
+            cam.stop();
+            if (root.customFormat) root.startStream(null);
+            else root.failed = true;
+        }
     }
 
     ClippingRectangle {
@@ -57,12 +125,7 @@ PanelWindow {
         color: Theme.s1
 
         CaptureSession {
-            camera: Camera {
-                id: cam
-                cameraDevice: root.index >= 0 ? devices.videoInputs[root.index] : devices.defaultVideoInput
-                active: root.visible && root.index >= 0
-                onActiveChanged: if (active) console.info("Mirror camera:", cameraDevice.description)
-            }
+            camera: Camera { id: cam }
             videoOutput: preview
         }
         VideoOutput {
@@ -78,8 +141,8 @@ PanelWindow {
             wrapMode: Text.Wrap
             color: Theme.fg
             font.family: Theme.ui
-            visible: root.index < 0 || !cam.active || !!cam.errorString
-            text: root.index < 0 ? (devices.videoInputs.length ? "Choose a camera" : "No camera found") : cam.errorString || (cam.cameraDevice.description ? "Starting camera…" : "No camera found")
+            visible: root.index < 0 || root.failed || root.waiting || !cam.active || !!cam.errorString
+            text: root.index < 0 ? (devices.videoInputs.length ? "Choose a camera" : "No camera found") : cam.errorString || (root.failed ? "No video signal" : "Starting camera…")
         }
 
         HoverHandler { id: hover }
@@ -106,7 +169,7 @@ PanelWindow {
             visible: (hover.hovered || root.index < 0) && !drag.pressed
                 && (devices.videoInputs.length > 1 || (root.index < 0 && devices.videoInputs.length > 0))
             width: Math.min(frame.width - 20, 240)
-            label: root.index < 0 ? "Select camera" : "↻  " + cam.cameraDevice.description
+            label: root.index < 0 ? "Select camera" : "↻  " + devices.videoInputs[root.index].description
             onClicked: root.selected = (root.index + 1) % devices.videoInputs.length
         }
 
