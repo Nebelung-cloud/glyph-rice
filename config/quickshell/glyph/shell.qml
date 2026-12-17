@@ -64,6 +64,7 @@ ShellRoot {
     Deck { id: deck }
     LazyPanel { id: shot; url: "shot/Shot.qml"; keepAlive: !!(item?.visible) }
     Vpn { id: vpn; wifiNetwork: Sys.wifiNet }
+    LazyPanel { id: webcam; url: "mirror/Mirror.qml" }
     LazyPanel { id: walls; url: "wall/Walls.qml" }
 
     Variants {
@@ -184,6 +185,7 @@ ShellRoot {
     Shortcut { name: "clip"; description: "clipboard"; onPressed: clip.toggle() }
     Shortcut { name: "note"; description: "quick note"; onPressed: note.toggle() }
     Shortcut { name: "charms"; description: "emoji, kaomoji, symbols"; onPressed: charms.toggle() }
+    Shortcut { name: "mirror"; description: "webcam mirror"; onPressed: webcam.toggle() }
     Shortcut { name: "wall"; description: "wallpapers"; onPressed: walls.toggle() }
     Shortcut { name: "game"; description: "game mode"; onPressed: Rules.store.game = !Rules.store.game }
 
