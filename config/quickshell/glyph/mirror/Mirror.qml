@@ -27,6 +27,25 @@ PanelWindow {
     property real leftEdge: width - frame.width - 24
     property real topEdge: (height - frame.height) / 2
 
+    MediaDevices { id: devices }
+    function preferredIndex(inputs, fallback) {
+        const virtual = /dummy video|v4l2loopback|virtual camera|virtualcam/i;
+        let first = -1;
+        for (let i = 0; i < inputs.length; ++i) {
+            if (virtual.test(inputs[i].description)) continue;
+            if (inputs[i].isDefault) return i;
+            if (first < 0) first = i;
+        }
+        return first >= 0 ? first : fallback;
+    }
+    property int selected: -1
+    readonly property int index: selected >= 0 && selected < devices.videoInputs.length
+        ? selected : preferredIndex(devices.videoInputs, -1)
+    Connections {
+        target: devices
+        function onVideoInputsChanged() { root.selected = -1; }
+    }
+
     ClippingRectangle {
         id: frame
         readonly property real ratio: root.wide ? 1.6 : 1
@@ -38,7 +57,12 @@ PanelWindow {
         color: Theme.s1
 
         CaptureSession {
-            camera: Camera { id: cam; active: root.visible }
+            camera: Camera {
+                id: cam
+                cameraDevice: root.index >= 0 ? devices.videoInputs[root.index] : devices.defaultVideoInput
+                active: root.visible && root.index >= 0
+                onActiveChanged: if (active) console.info("Mirror camera:", cameraDevice.description)
+            }
             videoOutput: preview
         }
         VideoOutput {
@@ -54,8 +78,8 @@ PanelWindow {
             wrapMode: Text.Wrap
             color: Theme.fg
             font.family: Theme.ui
-            visible: !cam.active || !!cam.errorString
-            text: cam.errorString || (cam.cameraDevice.description ? "Starting camera…" : "No camera found")
+            visible: root.index < 0 || !cam.active || !!cam.errorString
+            text: root.index < 0 ? (devices.videoInputs.length ? "Choose a camera" : "No camera found") : cam.errorString || (cam.cameraDevice.description ? "Starting camera…" : "No camera found")
         }
 
         HoverHandler { id: hover }
@@ -73,6 +97,17 @@ PanelWindow {
             onWheel: wheel => {
                 root.size = Math.max(180, Math.min(720, root.size + wheel.angleDelta.y / 5));
             }
+        }
+
+        ActionChip {
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.topMargin: 10
+            visible: (hover.hovered || root.index < 0) && !drag.pressed
+                && (devices.videoInputs.length > 1 || (root.index < 0 && devices.videoInputs.length > 0))
+            width: Math.min(frame.width - 20, 240)
+            label: root.index < 0 ? "Select camera" : "↻  " + cam.cameraDevice.description
+            onClicked: root.selected = (root.index + 1) % devices.videoInputs.length
         }
 
         Row {
@@ -97,6 +132,9 @@ PanelWindow {
         color: danger ? Theme.red : hit.containsMouse ? Theme.fg : Theme.s2
         Text {
             anchors.centerIn: parent
+            width: parent.width - 8
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
             text: parent.label
             font.family: Theme.ui
             font.pixelSize: parent.danger ? 21 : 13
