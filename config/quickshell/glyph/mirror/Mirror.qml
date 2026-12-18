@@ -18,17 +18,20 @@ PanelWindow {
         size = p.size ?? 300;
         if (p.x !== undefined) leftEdge = p.x;
         if (p.y !== undefined) topEdge = p.y;
+        selected = -1;
         if (p.camera) {
             const inputs = devices.videoInputs;
             for (let i = 0; i < inputs.length; ++i)
-                if (inputs[i].description === p.camera) { selected = i; break; }
+                if (inputs[i].description === p.camera && !isVirtual(inputs[i])) { selected = i; break; }
         }
         shown = true;
     }
     function close() {
+        const x = frame.x, y = frame.y;
+        stopStream();
         if (settings && shown)
-            settings.mirrorPrefs = { crop, flipped, size, x: frame.x, y: frame.y,
-                camera: selected >= 0 && index >= 0 && preferredIndex([devices.videoInputs[index]], -1) === 0
+            settings.mirrorPrefs = { crop, flipped, size, x, y,
+                camera: selected >= 0 && index >= 0 && !isVirtual(devices.videoInputs[index])
                     ? devices.videoInputs[index].description : "" };
         shown = false;
     }
@@ -49,11 +52,13 @@ PanelWindow {
     property real topEdge: (height - frame.height) / 2
 
     MediaDevices { id: devices }
+    function isVirtual(device) {
+        return /dummy video|v4l2loopback|virtual camera|virtualcam/i.test(device.description);
+    }
     function preferredIndex(inputs, fallback) {
-        const virtual = /dummy video|v4l2loopback|virtual camera|virtualcam/i;
         let first = -1;
         for (let i = 0; i < inputs.length; ++i) {
-            if (virtual.test(inputs[i].description)) continue;
+            if (isVirtual(inputs[i])) continue;
             if (inputs[i].isDefault) return i;
             if (first < 0) first = i;
         }
@@ -75,7 +80,8 @@ PanelWindow {
             if (w <= 0 || h <= 0 || Math.max(w, h) > 1920 || Math.min(w, h) > 1080) continue;
             const fps = f.maxFrameRate;
             if (fps < 15) continue;
-            const rank = (fps >= 24 ? 3000000 : 0) + w * h + Math.min(fps, 60);
+            // Prefer 30 fps to a faster mode at the same resolution.
+            const rank = (fps >= 24 ? 3000000 : 0) + w * h + Math.min(fps, 30) - (fps > 30 ? 0.5 : 0);
             if (rank > score) { score = rank; best = f; }
         }
         return best;
@@ -85,13 +91,16 @@ PanelWindow {
     property bool customFormat: false
     property bool waiting: false
     property bool failed: false
-    function restart() {
+    function stopStream() {
         startLater.stop();
         watchdog.stop();
         waiting = false;
         failed = false;
         cam.stop();
         if (typeof preview.clearOutput === "function") preview.clearOutput();
+    }
+    function restart() {
+        stopStream();
         if (visible && index >= 0) startLater.start();
     }
     onVisibleChanged: restart()
@@ -200,7 +209,8 @@ PanelWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 54
-            visible: root.failed && root.index >= 0
+            visible: root.index >= 0 && !root.waiting && !startLater.running
+                && (root.failed || !!cam.errorString || !cam.active)
             label: "Retry"
             onClicked: root.restart()
         }
@@ -211,7 +221,10 @@ PanelWindow {
             anchors.bottomMargin: 12
             spacing: 6
             scale: Math.min(1, (frame.width - 8) / width)
-            visible: hover.hovered && !drag.pressed
+            opacity: hover.hovered && !drag.pressed ? 1 : 0
+            visible: opacity > 0
+            enabled: hover.hovered && !drag.pressed
+            Behavior on opacity { NumberAnimation { duration: 120 } }
             ActionChip { label: ["16:10", "Native", "1:1"][root.crop]; onClicked: root.crop = (root.crop + 1) % 3 }
             ActionChip { label: "Flip"; onClicked: root.flipped = !root.flipped }
             ActionChip { label: "×"; danger: true; onClicked: root.close() }
