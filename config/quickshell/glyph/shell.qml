@@ -42,6 +42,7 @@ ShellRoot {
         ignoreUnknownSignals: true
         function onPowerRequested() { power.open(); }
         function onSettingsRequested() { prefs.open(); }
+        function onMirrorRequested() { webcam.toggle(); }
         function onPortalRequested() { vpn.requestSignIn(); }
     }
     LazyPanel { id: power; url: "power/Power.qml" }
@@ -231,6 +232,7 @@ ShellRoot {
             source: Qt.resolvedUrl(lp.url)
             onItemChanged: {
                 if (!item) return;
+                if (lp === webcam) item.settings = Theme.state;
                 if (lp === prefs && item.sel !== undefined) item.sel = shell.lastPrefsSel;
                 if (lp.pending === "open") {
                     lp.pending = "";

@@ -26,7 +26,7 @@ Black, white dots, one red. A sibling of [Demon's Shot](https://github.com/Nebel
 | **Shot** | screenshots, editor, recording | `Print` |
 | **Clip** | clipboard history | `Super` `V` |
 | **Note** | quick notes: markdown files in Documents/Notes, search, history, autosave, per-note reminders, trash via `gio` or `trash-put` | `Super` `T` |
-| **Mirror** | floating webcam preview · drag to move, scroll to resize, hover for crop, flip and close | `Super` `Ctrl` `M` |
+| **Mirror** | floating webcam preview · Quick Settings camera button · drag to move, scroll to resize, hover for square, wide or native framing, flip and close. Remembers a manually selected physical camera, framing, position, size and flip on close | `Super` `Ctrl` `M` |
 | **Charms** | emoji, kaomoji, symbols | `Super` `.` |
 | **Walls** | wallpapers as dots | `Super` `Shift` `W` |
 | **VPN** | Clash Verge panel | `Super` `P` |

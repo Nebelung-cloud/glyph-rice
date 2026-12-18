@@ -9,8 +9,29 @@ PanelWindow {
     id: root
     property bool shown: false
     visible: shown
-    function open() { shown = true; }
-    function close() { shown = false; }
+    // Only the integrated shell supplies settings. Standalone previews stay isolated.
+    property var settings: null
+    function open() {
+        const p = settings?.mirrorPrefs || {};
+        crop = p.crop ?? 0;
+        flipped = p.flipped ?? true;
+        size = p.size ?? 300;
+        if (p.x !== undefined) leftEdge = p.x;
+        if (p.y !== undefined) topEdge = p.y;
+        if (p.camera) {
+            const inputs = devices.videoInputs;
+            for (let i = 0; i < inputs.length; ++i)
+                if (inputs[i].description === p.camera) { selected = i; break; }
+        }
+        shown = true;
+    }
+    function close() {
+        if (settings && shown)
+            settings.mirrorPrefs = { crop, flipped, size, x: frame.x, y: frame.y,
+                camera: selected >= 0 && index >= 0 && preferredIndex([devices.videoInputs[index]], -1) === 0
+                    ? devices.videoInputs[index].description : "" };
+        shown = false;
+    }
     function toggle() { shown ? close() : open(); }
 
     anchors { top: true; bottom: true; left: true; right: true }
@@ -21,7 +42,7 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     mask: Region { item: frame }
 
-    property bool wide: false
+    property int crop: 0
     property bool flipped: true
     property real size: 300
     property real leftEdge: width - frame.width - 24
@@ -116,7 +137,9 @@ PanelWindow {
 
     ClippingRectangle {
         id: frame
-        readonly property real ratio: root.wide ? 1.6 : 1
+        readonly property real ratio: root.crop === 0 ? 1 : root.crop === 1 ? 1.6
+            : preview.sourceRect.height > 0 ? preview.sourceRect.width / preview.sourceRect.height : 1
+
         height: Math.min(root.size, root.height, root.width / ratio)
         width: height * ratio
         x: Math.max(0, Math.min(root.leftEdge, root.width - width))
@@ -173,13 +196,23 @@ PanelWindow {
             onClicked: root.selected = (root.index + 1) % devices.videoInputs.length
         }
 
+        ActionChip {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 54
+            visible: root.failed && root.index >= 0
+            label: "Retry"
+            onClicked: root.restart()
+        }
+
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 12
             spacing: 6
+            scale: Math.min(1, (frame.width - 8) / width)
             visible: hover.hovered && !drag.pressed
-            ActionChip { label: root.wide ? "1:1" : "16:10"; onClicked: root.wide = !root.wide }
+            ActionChip { label: ["16:10", "Native", "1:1"][root.crop]; onClicked: root.crop = (root.crop + 1) % 3 }
             ActionChip { label: "Flip"; onClicked: root.flipped = !root.flipped }
             ActionChip { label: "×"; danger: true; onClicked: root.close() }
         }
