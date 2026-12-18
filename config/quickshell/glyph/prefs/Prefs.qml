@@ -8,6 +8,7 @@ import qs
 import qs.components
 import qs.services
 import qs.settings
+import "../bento.js" as Bento
 
 // настройки glyph: Super+I. Не форма, а предметы. Слева столбец слов Doto, как в меню питания, — выбранное крупно, с красной
 // точкой. Справа раздел вживую: дом — макет бенто 3 × 3, deck — экран с панелью у края, окна — рабочий стол с зазорами,
@@ -22,8 +23,9 @@ PanelWindow {
     signal wallRequested // обои — свой экран (wall/Walls), его открывает shell.qml
     readonly property var sections: ["HOME", "DECK", "BAR", "LOOK", "STYLE", "WINDOWS", "DISPLAY", "AUDIO", "POWER", "INPUT", "REGION", "APPS", "NOTIFICATIONS", "IDLE", "SHELL"]
     readonly property string moves: "shift ←→ move · ↵ swap · del drop · drag"
+    readonly property string homeMoves: "drag to place or remove · shift arrows · ↵ swap · del"
     readonly property string rings: "drag round the rings · scroll"
-    readonly property var hints: [moves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "", "↵ or click selects an app", "", "drag the marks", ""]
+    readonly property var hints: [homeMoves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "", "↵ or click selects an app", "", "drag the marks", ""]
     readonly property var r: Rules.store
 
     // глифы видов дома, секций deck и трея бара
@@ -50,12 +52,14 @@ PanelWindow {
         stage.forceActiveFocus();
     }
     function close() {
+        if (home.dragging) home.cancelDrag();
         if (nameSave.running) { nameSave.stop(); Theme.state.name = name.text; }
         search.visible = false;
         shown = false;
     }
     function toggle() { shown ? close() : open(); }
     function go(i) {
+        if (home.dragging) home.cancelDrag();
         sel = (i + sections.length) % sections.length;
         stage.forceActiveFocus(); // фокус в скрытом разделе потерялся бы
     }
@@ -65,7 +69,7 @@ PanelWindow {
     readonly property var names: Quickshell.screens.map(s => s.name)
     readonly property string mon: names.includes(pickMon) ? pickMon : names[0] ?? ""
     readonly property bool multi: names.length > 1
-    onMonChanged: home.cur = 0 // у другого экрана свой набор — курсор с прошлого мимо
+    onMonChanged: home.curId = "" // у другого экрана свой набор — выбор с прошлого мимо
 
     // ---- списки id в Theme.state: виджеты дома, секции deck, трей бара. Правим копию — JsonAdapter пишет файл на присваивание.
     // Все возвращают новый курсор. Виджеты — экрана mon: экранов несколько — правка даёт ему свой набор, пока не правили — общий ----
@@ -108,6 +112,11 @@ PanelWindow {
         edit(key, b => b.splice(at, 0, w));
         return at;
     }
+    // 2D-правка виджетов дома: сохраняет координаты (row, col) остальных виджетов
+    function setWidgets(next) {
+        if (multi || Theme.own(mon)?.widgets) Theme.setScr(mon, "widgets", next);
+        else Theme.state.widgets = next;
+    }
     // клавиши списка в фокусе: ←→ выбрать, shift ←→ переставить, ↵/пробел — сменить вид, del — убрать. -1 — клавиша не наша
     function nav(e, key, cur, all) {
         const n = list(key).length, d = e.key === Qt.Key_Left ? -1 : e.key === Qt.Key_Right ? 1 : 0;
@@ -117,21 +126,8 @@ PanelWindow {
         if (e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace) return cut(key, cur);
         return -1;
     }
-    // укладка бенто, как у дома (и как grid-auto-flow в концепте): слева направо, сверху вниз; не влез в ряд — со следующего,
-    // дыра остаётся; рядов три, дальше — мимо
-    function pack(ids) {
-        let row = 0, col = 0;
-        return ids.map((w, i) => {
-            const span = Theme.kinds[w] ?? 1;
-            if (col + span > 3) {
-                row++;
-                col = 0;
-            }
-            const c = { id: w, i, row, col, span, fits: row < 3 };
-            col += span;
-            return c;
-        });
-    }
+    // укладка бенто 3×3 (общая с Home.qml, через bento.js)
+    function pack(ids) { return Bento.pack(ids, Theme.kinds).cells; }
 
     SystemClock { id: clock; enabled: root.visible; precision: SystemClock.Minutes }
     readonly property string hello: { const h = clock.date.getHours(); return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }
@@ -248,8 +244,8 @@ PanelWindow {
             Lb { text: "esc close"; TapHandler { onTapped: root.close() } }
         }
 
-        // ---- HOME: дом в масштабе 168/220 — те же виды, порядок и укладка. Клик — выбрать, ещё клик или ↵ — следующий вид,
-        // тянуть — встать на место того, на кого бросили. Что не влезло в 3 × 3 — справа бледным контуром.
+        // ---- HOME: 2D-сетка 3×3 в масштабе 168/220. Перетаскивание с сетки, из OFF GRID и прямо из лотка:
+        // живой предпросмотр, умный сдвиг/обмен без разрушения остальных рядов, удаление уводом за край.
         // Экранов несколько — сверху какой: у каждого свой набор ----
         Page {
             id: home
@@ -259,31 +255,97 @@ PanelWindow {
                 ["Widget layout", grid, "bento сетка раскладка"],
                 root.multi && ["Home screen", homeScreen, "monitor экран монитор"],
                 root.list("widgets").includes("cat") && ["Cat GIF", () => {
-                    home.cur = root.list("widgets").indexOf("cat");
+                    home.curId = "cat";
                     gifStrip.forceActiveFocus();
                 }, "кот анимация"],
                 ...homeTray.searchItems
             ]
             caption: `home${root.multi ? ` · ${root.mon.toLowerCase()}${Theme.scr(root.mon, "home") ? "" : " · hidden there, display shows it"}` : ""}`
                 + ` · bento 3 × 3 · ${used} of 9 cells`
-            readonly property var cells: root.pack(root.list("widgets"))
-            readonly property var placed: cells.filter(c => c.fits)
-            readonly property var off: cells.filter(c => !c.fits)
+            readonly property var packed: Bento.pack(root.list("widgets"), Theme.kinds)
+            readonly property var cells: packed.cells
+            readonly property var placed: packed.placed
+            readonly property var off: packed.off
             readonly property int used: placed.reduce((a, c) => a + c.span, 0)
-            readonly property var cur_: cells[cur] ?? null
-            property int cur: 0
+            property string curId: ""
+            readonly property var cur_: cells.find(c => c.id === curId) ?? cells[0] ?? null
+            readonly property string activeId: cur_?.id ?? ""
 
-            function tap(i) {
+            // состояние перетаскивания (с сетки, из OFF GRID или из нижнего лотка)
+            property string dragId: ""
+            property string dragSource: ""
+            property real dragGrabX: 0
+            property real dragGrabY: 0
+            property real dragSceneX: 0
+            property real dragSceneY: 0
+            property string dragMode: "" // "place" | "off" | "remove" | "cancel"
+            property var dragPreview: null
+            readonly property bool dragging: dragId !== ""
+
+            function select(id) {
                 grid.forceActiveFocus();
-                cur = cur === i ? root.cycle("widgets", i, Object.keys(Theme.kinds)) : i;
+                curId = id;
             }
-            // бросили в точку p сетки: на виджет — его место, в пустую ячейку — за последним до неё; мимо сетки — ничего
-            function land(i, p) {
-                if (p.x < 0 || p.y < 0 || p.x > grid.width || p.y > grid.height) return;
-                const at = Math.min(2, Math.floor(p.y / 184)) * 3 + Math.min(2, Math.floor(p.x / 184));
-                const hit = placed.find(c => c.row * 3 + c.col <= at && at < c.row * 3 + c.col + c.span);
-                const n = placed.filter(c => c.row * 3 + c.col < at).length; // влезшие — всегда начало списка
-                cur = root.move("widgets", i, hit ? hit.i : i < n ? n - 1 : n);
+            function toggleWidget(id) {
+                const a = root.list("widgets");
+                const has = cells.some(c => c.id === id);
+                const res = has ? Bento.remove(a, Theme.kinds, id) : Bento.add(a, Theme.kinds, id);
+                root.setWidgets(res.ids);
+                curId = has ? "" : id;
+            }
+            function startDrag(id, source, scenePos, grabX, grabY) {
+                grid.forceActiveFocus();
+                curId = id;
+                dragId = id;
+                dragSource = source;
+                dragGrabX = grabX;
+                dragGrabY = grabY;
+                updateDrag(scenePos);
+            }
+            function updateDrag(scenePos) {
+                if (!dragId) return;
+                const sp = stage.mapFromItem(null, scenePos.x, scenePos.y);
+                dragSceneX = sp.x - dragGrabX;
+                dragSceneY = sp.y - dragGrabY;
+
+                const gp = grid.mapFromItem(null, scenePos.x, scenePos.y);
+                const op = offBox.mapFromItem(null, scenePos.x, scenePos.y);
+                const span = Theme.kinds[dragId] ?? 1;
+                const overGrid = gp.x >= -44 && gp.x <= grid.width + 44 && gp.y >= -44 && gp.y <= grid.height + 44;
+                const overOff = op.x >= -16 && op.x <= offBox.width + 16 && op.y >= -20 && op.y <= offBox.height + 24;
+
+                if (overGrid) {
+                    const leftX = gp.x - dragGrabX;
+                    const topY = gp.y - dragGrabY;
+                    const tCol = Math.max(0, Math.min(3 - span, Math.round(leftX / 184)));
+                    const tRow = Math.max(0, Math.min(2, Math.round(topY / 184)));
+                    dragMode = "place";
+                    dragPreview = Bento.place(root.list("widgets"), Theme.kinds, dragId, tRow, tCol);
+                } else if (dragSource === "grid" && overOff) {
+                    const r = Bento.moveToOff(root.list("widgets"), Theme.kinds, dragId);
+                    dragMode = "off";
+                    dragPreview = { placed: r.placed, off: r.off, displaced: [], ids: r.ids, label: "park in off grid" };
+                } else if (dragSource === "grid") {
+                    const r = Bento.remove(root.list("widgets"), Theme.kinds, dragId);
+                    dragMode = "remove";
+                    dragPreview = { placed: r.placed, off: r.off, displaced: [], ids: r.ids, label: "drop to remove" };
+                } else {
+                    dragMode = "cancel";
+                    dragPreview = null;
+                }
+            }
+            function cancelDrag() {
+                dragId = "";
+                dragSource = "";
+                dragMode = "";
+                dragPreview = null;
+            }
+            function endDrag() {
+                const mode = dragMode, prev = dragPreview, id = dragId;
+                cancelDrag();
+                if (!prev || mode === "cancel") return;
+                root.setWidgets(prev.ids);
+                curId = mode === "remove" ? "" : id;
             }
 
             Pick { id: homeScreen; visible: root.multi; label: "screen"; opts: root.names.map(n => n.toLowerCase()); cur: root.names.indexOf(root.mon); onPicked: i => root.pickMon = root.names[i] }
@@ -297,9 +359,36 @@ PanelWindow {
                     height: 536
                     activeFocusOnTab: true
                     Keys.onPressed: e => {
-                        const c = root.nav(e, "widgets", home.cur, Object.keys(Theme.kinds));
-                        if (c < 0) return;
-                        home.cur = c;
+                        const shift = !!(e.modifiers & Qt.ShiftModifier);
+                        const id = home.activeId;
+                        if (shift && (e.key === Qt.Key_Left || e.key === Qt.Key_Right || e.key === Qt.Key_Up || e.key === Qt.Key_Down)) {
+                            if (!id) return;
+                            const dr = e.key === Qt.Key_Up ? -1 : e.key === Qt.Key_Down ? 1 : 0;
+                            const dc = e.key === Qt.Key_Left ? -1 : e.key === Qt.Key_Right ? 1 : 0;
+                            root.setWidgets(Bento.moveStep(root.list("widgets"), Theme.kinds, id, dr, dc).ids);
+                            home.curId = id;
+                        } else if (e.key === Qt.Key_Left || e.key === Qt.Key_Right) {
+                            const n = home.cells.length;
+                            if (!n) return;
+                            const idx = home.cells.findIndex(c => c.id === id);
+                            const d = e.key === Qt.Key_Left ? -1 : 1;
+                            home.curId = home.cells[(Math.max(0, idx) + d + n) % n].id;
+                        } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                            const all = Object.keys(Theme.kinds);
+                            if (!id) {
+                                const res = Bento.add(root.list("widgets"), Theme.kinds, all[0]);
+                                root.setWidgets(res.ids);
+                                home.curId = all[0];
+                            } else {
+                                const res = Bento.swapKind(root.list("widgets"), Theme.kinds, id, all);
+                                root.setWidgets(res.ids);
+                                home.curId = res.nextId;
+                            }
+                        } else if (e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace) {
+                            if (!id) return;
+                            root.setWidgets(Bento.remove(root.list("widgets"), Theme.kinds, id).ids);
+                            home.curId = "";
+                        } else return;
                         e.accepted = true;
                     }
                     Repeater {
@@ -310,11 +399,32 @@ PanelWindow {
                             y: Math.floor(index / 3) * 184
                         }
                     }
+                    // живой контур цели, куда сядет перетаскиваемый виджет
+                    Rectangle {
+                        id: dropTarget
+                        readonly property bool active: home.dragging && home.dragMode === "place" && !!home.dragPreview
+                        readonly property int tSpan: active ? (home.dragPreview.span ?? 1) : 1
+                        readonly property bool round: active && root.rounds.includes(home.dragId)
+                        readonly property bool displaces: active && (home.dragPreview.displaced?.length ?? 0) > 0
+                        visible: active
+                        z: 2
+                        x: active ? home.dragPreview.col * 184 : 0
+                        y: active ? home.dragPreview.row * 184 : 0
+                        width: tSpan * 168 + (tSpan - 1) * 16
+                        height: 168
+                        radius: round ? 84 : Theme.corner(168 * 0.18)
+                        color: Theme.fade(displaces ? Theme.accent : Theme.fg, 0.08)
+                        border { width: 2; color: displaces ? Theme.accent : Theme.fg }
+                        Behavior on x { enabled: Rules.moving && dropTarget.visible; NumberAnimation { duration: 140; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Behavior on y { enabled: Rules.moving && dropTarget.visible; NumberAnimation { duration: 140; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                    }
                     Repeater {
                         model: home.placed
                         Tile {
-                            x: modelData.col * 184
-                            y: modelData.row * 184
+                            id: gt
+                            inGrid: true
+                            x: (gt.previewSlot ? gt.previewSlot.col : gt.modelData.col) * 184
+                            y: (gt.previewSlot ? gt.previewSlot.row : gt.modelData.row) * 184
                         }
                     }
                 }
@@ -331,7 +441,11 @@ PanelWindow {
                     Lb {
                         width: parent.width
                         elide: Text.ElideRight
-                        text: !home.cur_ ? "empty · ↵ adds one" : `${home.cur_.id} · ${home.cur_.span} cell${home.cur_.span > 1 ? "s" : ""}${home.cur_.fits ? "" : " · off grid"}`
+                        color: home.dragging && (home.dragMode === "remove" || (home.dragPreview?.displaced?.length ?? 0) > 0) ? Theme.accent : Theme.grey
+                        text: home.dragging
+                            ? (home.dragPreview?.label ? `${home.dragId} · ${home.dragPreview.label}` : `${home.dragId} · drag onto grid`)
+                            : !home.cur_ ? "empty · drag from tray or ↵"
+                            : `${home.cur_.id} · ${home.cur_.span} cell${home.cur_.span > 1 ? "s" : ""}${home.cur_.fits ? "" : " · off grid"}`
                     }
                     // гифка кота (services/Gifs) — пока выбран кот. Клик или ←→ в фокусе
                     Column {
@@ -386,14 +500,37 @@ PanelWindow {
                             }
                         }
                     }
-                    Item { width: 1; height: 40 }
-                    Lb { text: home.off.length ? `off grid · ${home.off.length}` : "everything fits" }
-                    Flow {
+                    Item { width: 1; height: 28 }
+                    Rectangle {
+                        id: offBox
+                        readonly property bool hot: home.dragging && home.dragMode === "off"
+                        readonly property bool dropReady: home.dragging && home.dragSource === "grid"
                         width: parent.width
-                        spacing: 10
-                        Repeater {
-                            model: home.off
-                            Tile { cell: 84; gap: 8 }
+                        height: Math.max(124, offCol.implicitHeight + 24)
+                        radius: Theme.corner(22)
+                        color: hot ? Theme.fade(Theme.s2, 0.7) : "transparent"
+                        border { width: hot || dropReady ? 1 : 0; color: hot ? Theme.fg : Theme.s3 }
+                        Column {
+                            id: offCol
+                            x: 12
+                            y: 12
+                            width: parent.width - 24
+                            spacing: 12
+                            Lb {
+                                color: offBox.hot ? Theme.fg : Theme.grey
+                                text: offBox.hot ? "drop to park off grid"
+                                    : home.off.length ? `off grid · ${home.off.length} · drag onto grid`
+                                    : offBox.dropReady ? "off grid · drop here to park"
+                                    : "everything fits"
+                            }
+                            Flow {
+                                width: parent.width
+                                spacing: 10
+                                Repeater {
+                                    model: home.off
+                                    Tile { cell: 88; gap: 8; inGrid: false }
+                                }
+                            }
                         }
                     }
                 }
@@ -403,10 +540,17 @@ PanelWindow {
                 id: homeTray
                 ids: Object.keys(Theme.kinds)
                 icons: root.icons
-                used: root.list("widgets")
+                used: home.cells.map(c => c.id)
                 dim: home.off.map(c => c.id)
                 widths: Theme.kinds
-                onToggled: key => home.cur = root.flip("widgets", key, home.cur)
+                draggable: true
+                onToggled: key => home.toggleWidget(key)
+                onDragStarted: (key, pos) => {
+                    const span = Theme.kinds[key] ?? 1;
+                    home.startDrag(key, "tray", pos, (span * 168 + (span - 1) * 16) / 2, 84);
+                }
+                onDragMoved: pos => home.updateDrag(pos)
+                onDragEnded: home.endDrag()
             }
         }
 
@@ -1602,6 +1746,52 @@ PanelWindow {
                 Act { id: reloadShell; icon: "\u{F0450}"; text: "reload"; onHit: Quickshell.reload(false) }
             }
         }
+
+        // плавающий призрак перетаскиваемого виджета (на z: 50 поверх сетки, OFF GRID и лотка; не участвует в раскладке Column)
+        Rectangle {
+            id: dragProxy
+            readonly property int span: Theme.kinds[home.dragId] ?? 1
+            readonly property bool round: root.rounds.includes(home.dragId)
+            readonly property bool removing: home.dragMode === "remove"
+            visible: home.dragging && root.sel === 0
+            z: 50
+            x: home.dragSceneX
+            y: home.dragSceneY
+            width: span * 168 + (span - 1) * 16
+            height: 168
+            scale: removing ? 0.92 : 1.03
+            opacity: removing ? 0.55 : 0.94
+            radius: round ? 84 : Theme.corner(168 * 0.18)
+            color: Theme.s1
+            border { width: 2; color: removing ? Theme.accent : Theme.fg }
+            Behavior on scale { enabled: Rules.moving; NumberAnimation { duration: 120 } }
+            Behavior on opacity { enabled: Rules.moving; NumberAnimation { duration: 120 } }
+            Ring {
+                visible: dragProxy.round
+                anchors { fill: parent; margins: 10 }
+                n: 40; dot: 4; f: 0.66
+                on: Theme.fg
+                off: Theme.s3
+            }
+            Column {
+                anchors.centerIn: parent
+                spacing: 10
+                Icon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.icons[home.dragId] ?? "?"
+                    font.pixelSize: 44
+                    color: dragProxy.removing ? Theme.accent : Theme.fg
+                    layer.enabled: true
+                    layer.effect: Dm { step: 3 }
+                }
+                Lb {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: dragProxy.removing ? "remove" : home.dragId
+                    px: 10
+                    color: dragProxy.removing ? Theme.accent : Theme.fg
+                }
+            }
+        }
     }
 
     PrefsSearch {
@@ -1678,25 +1868,36 @@ PanelWindow {
     }
 
     // виджет в макете дома: круг или квадрат 40 (в масштабе), иконка точками, имя. Выбранный — белая обводка,
-    // в фокусе — белый целиком. Не влез — бледный контур
+    // в фокусе — белый целиком. Во время перетаскивания другого виджета плавно уступает место или показывает вытеснение
     component Tile: Rectangle {
         id: tile
-        required property var modelData // { id, i, row, col, span, fits }
+        required property var modelData // { id, row, col, span, fits }
         property real cell: 168
         property real gap: 16
-        readonly property bool on: home.cur === modelData.i
-        readonly property bool hot: on && grid.activeFocus
+        property bool inGrid: true
+        readonly property bool isDragged: home.dragging && home.dragId === modelData.id
+        readonly property var previewSlot: inGrid && home.dragging && !isDragged && home.dragPreview
+            ? home.dragPreview.placed.find(p => p.id === modelData.id) ?? null
+            : null
+        readonly property bool willDisplace: inGrid && home.dragging && !isDragged
+            && (home.dragPreview?.displaced?.includes(modelData.id) ?? false)
+        readonly property bool on: home.activeId === modelData.id
+        readonly property bool hot: on && grid.activeFocus && !home.dragging
         readonly property bool round: root.rounds.includes(modelData.id)
+
         width: modelData.span * cell + (modelData.span - 1) * gap
         height: cell
         radius: round ? cell / 2 : Theme.corner(cell * 0.18)
-        color: hot ? Theme.fg : modelData.fits ? Theme.s1 : "transparent"
-        border { width: on ? 2 : 1; color: on ? Theme.fg : modelData.fits ? Theme.s2 : Theme.mute }
-        z: drag.active ? 1 : 0
-        // без target сдвиг — в px сцены, а Stage масштабирован
-        readonly property real dx: drag.activeTranslation.x / Theme.s
-        readonly property real dy: drag.activeTranslation.y / Theme.s
-        transform: Translate { x: drag.active ? tile.dx : 0; y: drag.active ? tile.dy : 0 }
+        opacity: isDragged ? (inGrid ? 0 : 0.25) : willDisplace ? 0.32 : 1
+        color: hot ? Theme.fg : modelData.fits ? Theme.s1 : (tileHover.hovered ? Theme.fade(Theme.s2, 0.5) : "transparent")
+        border {
+            width: willDisplace || on || tileHover.hovered ? 2 : 1
+            color: willDisplace ? Theme.accent : on || tileHover.hovered ? Theme.fg : modelData.fits ? Theme.s2 : Theme.s3
+        }
+        z: on ? 3 : 1
+        Behavior on x { enabled: tile.inGrid && Rules.moving && !tile.isDragged; NumberAnimation { duration: 180; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+        Behavior on y { enabled: tile.inGrid && Rules.moving && !tile.isDragged; NumberAnimation { duration: 180; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+        Behavior on opacity { enabled: Rules.moving; NumberAnimation { duration: 140 } }
         Behavior on color { ColorAnimation { duration: Theme.t } }
 
         Ring {
@@ -1710,30 +1911,41 @@ PanelWindow {
         }
         Column {
             anchors.centerIn: parent
-            spacing: 10
+            spacing: tile.cell > 100 ? 10 : 4
             Icon {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.icons[tile.modelData.id] ?? "?"
-                font.pixelSize: tile.cell * 0.26
-                color: tile.hot ? Theme.ink : tile.modelData.fits ? Theme.fg : Theme.grey
+                font.pixelSize: tile.cell * (tile.cell > 100 ? 0.26 : 0.28)
+                color: tile.willDisplace ? Theme.accent : tile.hot ? Theme.ink : tile.modelData.fits ? Theme.fg : Theme.grey
                 layer.enabled: true
-                layer.effect: Dm { step: 3 }
+                layer.effect: Dm { step: tile.cell > 100 ? 3 : 2 }
             }
-            Lb { visible: tile.cell > 100; anchors.horizontalCenter: parent.horizontalCenter; text: tile.modelData.id; px: 10; color: tile.hot ? Theme.ink : Theme.grey }
+            Lb {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: tile.willDisplace ? "→ off" : tile.modelData.id
+                px: tile.cell > 100 ? 10 : 8
+                color: tile.willDisplace ? Theme.accent : tile.hot ? Theme.ink : Theme.grey
+            }
         }
-        TapHandler { onTapped: home.tap(tile.modelData.i) }
-        // бросок — после сигнала: смена списка пересоздаёт плитки, в том числе эту
+        HoverHandler { id: tileHover; cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor }
+        TapHandler { onTapped: home.select(tile.modelData.id) }
         DragHandler {
             id: drag
             target: null
             onActiveChanged: {
                 if (active) {
-                    home.cur = tile.modelData.i;
-                    return;
+                    if (tile.inGrid) {
+                        const local = tile.mapFromItem(null, centroid.scenePosition.x, centroid.scenePosition.y);
+                        home.startDrag(tile.modelData.id, "grid", centroid.scenePosition, local.x, local.y);
+                    } else {
+                        const fullW = tile.modelData.span * 168 + (tile.modelData.span - 1) * 16;
+                        home.startDrag(tile.modelData.id, "off", centroid.scenePosition, fullW / 2, 84);
+                    }
+                } else {
+                    Qt.callLater(home.endDrag);
                 }
-                const p = grid.mapFromItem(tile.parent, tile.x + tile.width / 2 + tile.dx, tile.y + tile.height / 2 + tile.dy);
-                Qt.callLater(home.land, tile.modelData.i, p);
             }
+            onActiveTranslationChanged: if (active) home.updateDrag(centroid.scenePosition)
         }
     }
 

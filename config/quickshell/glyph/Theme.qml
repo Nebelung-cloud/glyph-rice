@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import qs.settings
 import "schemes.js" as Schemes
+import "bento.js" as Bento
 
 // glyph: чёрный, белые точки, один красный. Палитра, шрифты, движение, состояние (тема, тишина) и вид hypr/kitty — здесь
 Singleton {
@@ -277,6 +278,8 @@ Singleton {
 
     // виджеты бенто: id → ширина в ячейках (сетка 3 колонки × 3 ряда по 220). Не влезло — не показывается
     readonly property var kinds: ({ weather: 1, calendar: 1, cpu: 1, ram: 1, gpu: 1, disk: 1, battery: 1, buds: 1, player: 2, system: 3, cat: 1, cava: 1 })
+    function packWidgets(ids) { return Bento.pack(ids, kinds).cells; }
+    function shownWidgets(screenName) { return Bento.pack(scr(screenName, "widgets"), kinds).placed.map(c => c.id); }
     // секции deck
     readonly property var decks: ["clock", "weather", "perf", "net", "media"]
     // трей бара

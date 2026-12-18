@@ -29,15 +29,15 @@ Scope {
     // общие биндинги для всех домов (по экранам, где дом включён и воркспейс пуст)
     readonly property var homes: Quickshell.screens.filter(s => Theme.scr(s.name, "home") && idle(s))
     Binding { target: SysStats; property: "home"; value: root.homes.length > 0 }
-    Binding { target: SysStats; property: "homeGpu"; value: root.homes.some(s => { const w = Theme.scr(s.name, "widgets"); return w.includes("gpu") || w.includes("system"); }) }
-    Binding { target: SysStats; property: "homeDisk"; value: root.homes.some(s => { const w = Theme.scr(s.name, "widgets"); return w.includes("disk") || w.includes("system"); }) }
+    Binding { target: SysStats; property: "homeGpu"; value: root.homes.some(s => { const w = Theme.shownWidgets(s.name); return w.includes("gpu") || w.includes("system"); }) }
+    Binding { target: SysStats; property: "homeDisk"; value: root.homes.some(s => { const w = Theme.shownWidgets(s.name); return w.includes("disk") || w.includes("system"); }) }
     Binding { target: SysStats; property: "detailed"; value: Sys.deckOpen }
-    Binding { target: Media; property: "homeTracking"; value: root.homes.some(s => Theme.scr(s.name, "widgets").includes("player")) }
-    Binding { target: Cava; property: "active"; value: root.homes.some(s => Theme.scr(s.name, "widgets").includes("cava")) }
+    Binding { target: Media; property: "homeTracking"; value: root.homes.some(s => Theme.shownWidgets(s.name).includes("player")) }
+    Binding { target: Cava; property: "active"; value: root.homes.some(s => Theme.shownWidgets(s.name).includes("cava")) }
 
-    // история cpu переживает выгрузку окна; собираем только если виджет system есть на этом экране
+    // история cpu переживает выгрузку окна; собираем только если виджет system реально влез на этот экран
     readonly property string widgetKey: (Theme.scr(root.screen?.name, "widgets") ?? []).join(",")
-    readonly property bool hasSystem: (Theme.scr(root.screen?.name, "widgets") ?? []).includes("system")
+    readonly property bool hasSystem: Theme.shownWidgets(root.screen?.name).includes("system")
     property var hist: [] // cpu за минуту: 34 столбца матрицы
     Connections {
         target: SysStats
@@ -84,17 +84,9 @@ Scope {
             // мемоизируем раскладку бенто по widgetKey: правка обоев/настроек другого монитора не пересоздаёт виджеты
             property var bentoLayout: []
             function rebuildBento() {
-                const out = [];
-                let r = 0, c = 0;
-                for (const id of Theme.scr(root.screen?.name, "widgets") ?? []) {
-                    const w = Theme.kinds[id];
-                    if (!w) continue;
-                    if (c + w > 3) { r++; c = 0; }
-                    if (r > 2) break;
-                    out.push({ id, x: c * 240, y: 150 + r * 240 });
-                    c += w;
-                }
-                bentoLayout = out;
+                bentoLayout = Theme.packWidgets(Theme.scr(root.screen?.name, "widgets"))
+                    .filter(c => c.fits)
+                    .map(c => ({ id: c.id, x: c.col * 240, y: 150 + c.row * 240 }));
             }
             Component.onCompleted: rebuildBento()
             Connections {
