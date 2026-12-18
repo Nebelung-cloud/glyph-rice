@@ -9,7 +9,6 @@ import qs.components
 Rectangle {
     id: root
     property string kind // "wifi" | "bt" | "" — закрыт
-    signal touched       // любой клик внутри — панель приколота
     signal portalRequested
 
     readonly property bool open: kind === "wifi" || kind === "bt"
@@ -67,7 +66,6 @@ Rectangle {
     }
     // ponytail: enterprise (EAP) сюда не пролезет — только psk; понадобится — nmcli в demonshot Settings
     function tap(o) {
-        touched();
         err = "";
         if (!isWifi) {
             if (o.pairing) {
@@ -121,7 +119,7 @@ Rectangle {
                     visible: !!root.err || !!root.ask
                     text: root.err || "cancel"
                     color: Theme.fg
-                    TapHandler { onTapped: { root.touched(); root.err = ""; root.ask = null; } }
+                    TapHandler { onTapped: { root.err = ""; root.ask = null; } }
                 }
             }
 
@@ -175,7 +173,7 @@ Rectangle {
                     HoverHandler { id: hov; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.tap(row.o) }
                     // правый клик по сохранённой — забыть
-                    TapHandler { acceptedButtons: Qt.RightButton; onTapped: { root.touched(); if (row.o.known || row.o.paired) row.o.forget(); } }
+                    TapHandler { acceptedButtons: Qt.RightButton; onTapped: { if (row.o.known || row.o.paired) row.o.forget(); } }
                     // нет пароля или он не тот — NM просит секрет: снова строка пароля
                     Connections {
                         target: root.isWifi ? row.o : null
@@ -211,7 +209,7 @@ Rectangle {
                 }
                 Rectangle {
                     id: go
-                    function send() { root.touched(); root.ask.connectWithPsk(pw.text); pw.text = ""; root.ask = null; }
+                    function send() { root.ask.connectWithPsk(pw.text); pw.text = ""; root.ask = null; }
                     anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
                     width: 44
                     height: 44

@@ -6,7 +6,6 @@ import qs.components
 // Живут в Theme.state, их же берёт запись из скриншотилки (Sys.recArgs)
 Rectangle {
     id: root
-    signal touched // любой клик внутри — панель приколота
     signal start
 
     readonly property var st: Theme.state
@@ -42,7 +41,7 @@ Rectangle {
                 Rectangle { visible: Sys.rec; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 5; color: Theme.accent }
                 Lb { anchors.verticalCenter: parent.verticalCenter; text: Sys.rec ? "stop recording" : "start recording"; color: Theme.ink }
             }
-            TapHandler { onTapped: { root.touched(); root.start(); } }
+            TapHandler { onTapped: root.start() }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
         }
     }
@@ -84,7 +83,7 @@ Rectangle {
                     width: track.cell
                     height: track.height
                     Lb { anchors.centerIn: parent; px: 10; text: cell.modelData; color: ch.cur === cell.index ? Theme.ink : Theme.grey }
-                    TapHandler { onTapped: { root.touched(); ch.picked(cell.index); } }
+                    TapHandler { onTapped: ch.picked(cell.index) }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                 }
             }

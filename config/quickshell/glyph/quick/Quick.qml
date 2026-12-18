@@ -20,13 +20,16 @@ PanelWindow {
     signal portalRequested
 
     property bool shown: false
-    // peeked — открыта наведением на правый край (Hot): клавиатуру не забирает, курсор ушёл с панели — закрывается сама
+    // peeked — открыта наведением на правый край (Hot): клавиатуру не забирает (кроме ввода пароля Wi-Fi), курсор ушёл с панели — закрывается сама
     property bool peeked: false
+    property bool entered: false
+    readonly property bool pointerHere: seen.hovered || keep.hovered || edge.hovered
+    onPointerHereChanged: if (shown && pointerHere) entered = true
+    readonly property bool dragging: briSl.dragging || volSl.dragging || bodyScroll.dragging
+    readonly property bool typing: !!(pickerLoader.item?.ask)
     function open() { peeked = false; shown = true; }
     function toggle() { peeked = false; shown = !shown; }
     function close() { shown = false; }
-    // клик внутри — панель приколота: дальше закрывается как обычно (esc, мимо), наведение её больше не решает
-    function pin() { peeked = false; }
     function peek(targetScreen) {
         if (shown) return;
         if (targetScreen) screen = targetScreen;
@@ -35,10 +38,10 @@ PanelWindow {
     }
     // открытый список: "wifi" | "bt" — под пилюлями (Picker), "rec" — под плитками (Rec), "" — ничего
     property string pick: ""
-    onShownChanged: if (shown) { Sys.earRun([]); Sys.refreshStatus(); } else { pick = ""; bodyScroll.contentY = 0; }
+    onShownChanged: if (shown) { entered = pointerHere; Sys.earRun([]); Sys.refreshStatus(); } else { entered = false; pick = ""; bodyScroll.contentY = 0; }
     onPickChanged: if (pick === "") bodyScroll.contentY = 0
-    // курсор 500мс вне панели и полосы Hot — закрываем
-    Timer { interval: 500; running: root.shown && root.peeked && seen.hovered && !keep.hovered && !edge.hovered; onTriggered: root.close() }
+    // курсор 500мс вне панели и полосы Hot — закрываем (пока не тянут слайдер/список и не вводят пароль Wi-Fi)
+    Timer { interval: 500; running: root.shown && root.peeked && root.entered && !keep.hovered && !edge.hovered && !root.dragging && !root.typing; onTriggered: root.close() }
 
     property real t: shown ? 1 : 0
     Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
@@ -48,7 +51,7 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: shown && !peeked ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: shown && (!peeked || typing) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "glyph-quick"
 
     readonly property var wifi: Sys.wifiDev
@@ -193,7 +196,6 @@ PanelWindow {
                                 sourceComponent: Picker {
                                     width: pickerLoader.width
                                     kind: root.pick
-                                    onTouched: root.pin()
                                     onPortalRequested: root.portalRequested()
                                     max: pickerWrap.pickerMax
                                 }
@@ -246,7 +248,7 @@ PanelWindow {
                                     width: anc.cell
                                     height: anc.height
                                     Lb { anchors.centerIn: parent; text: am.modelData[1]; color: anc.at === am.index ? Theme.ink : Theme.grey }
-                                    TapHandler { onTapped: { root.pin(); Sys.setAnc(am.modelData[0]); } }
+                                    TapHandler { onTapped: Sys.setAnc(am.modelData[0]) }
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 }
                             }
@@ -286,13 +288,13 @@ PanelWindow {
                                 y: 16
                                 width: parent.width
                                 active: recWrap.open || recWrap.height > 0
-                                sourceComponent: Rec { width: recLoader.width; visible: true; onTouched: root.pin(); onStart: { if (!Sys.rec && Theme.state.recArea) root.close(); Sys.toggleRec(); } }
+                                sourceComponent: Rec { width: recLoader.width; visible: true; onStart: { if (!Sys.rec && Theme.state.recArea) root.close(); Sys.toggleRec(); } }
                             }
                         }
                     }
 
-                    Slider { icon: "\u{F00E0}"; visible: Sys.hasBri; value: Sys.bri; onMoved: v => Sys.setBri(v) }
-                    Slider { icon: Sys.muted ? "\u{F075F}" : "\u{F057E}"; value: Sys.muted ? 0 : Sys.vol; onMoved: v => Sys.setVol(v) }
+                    Slider { id: briSl; icon: "\u{F00E0}"; visible: Sys.hasBri; value: Sys.bri; onMoved: v => Sys.setBri(v) }
+                    Slider { id: volSl; icon: Sys.muted ? "\u{F075F}" : "\u{F057E}"; value: Sys.muted ? 0 : Sys.vol; onMoved: v => Sys.setVol(v) }
 
                     // режим питания, как в caelestia: четыре клетки, белая заливка переезжает к выбранной; засечки — сила.
                     // ultra — ещё 60 Гц и без анимаций, blur и теней (Rules.modes)
@@ -345,7 +347,7 @@ PanelWindow {
                                         }
                                         Lb { anchors.verticalCenter: parent.verticalCenter; text: Rules.modes[mc.index].short; color: mc.on ? Theme.ink : Theme.grey }
                                     }
-                                    TapHandler { onTapped: { root.pin(); Rules.setMode(mc.index); } }
+                                    TapHandler { onTapped: Rules.setMode(mc.index) }
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 }
                             }
@@ -358,7 +360,7 @@ PanelWindow {
                             color: Rules.store.game ? Theme.fg : Theme.tile("quick")
                             Behavior on color { ColorAnimation { duration: Theme.t } }
                             Icon { anchors.centerIn: parent; text: "\u{F0297}"; font.pixelSize: 22; color: Rules.store.game ? Theme.ink : Theme.fg }
-                            TapHandler { onTapped: { root.pin(); Rules.store.game = !Rules.store.game; } }
+                            TapHandler { onTapped: Rules.store.game = !Rules.store.game }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                         }
                     }
@@ -389,7 +391,7 @@ PanelWindow {
                             visible: Notes.list.length > 0
                             text: "clear all"
                             color: Theme.fg
-                            TapHandler { onTapped: { root.pin(); Notes.clear(); } }
+                            TapHandler { onTapped: Notes.clear() }
                         }
                     }
 
@@ -460,7 +462,6 @@ PanelWindow {
                             // и эту карточку — дальше только через свою ссылку, и dismiss, лишь если ещё живо
                             TapHandler {
                                 onTapped: {
-                                    root.pin();
                                     const it = n;
                                     it.actions.find(a => a.identifier === "default")?.invoke();
                                     if (it.tracked) it.dismiss();
@@ -490,7 +491,7 @@ PanelWindow {
         radius: 22
         color: Theme.tile("quick")
         Icon { anchors.centerIn: parent; text: parent.icon }
-        TapHandler { onTapped: { root.pin(); parent.clicked(); } }
+        TapHandler { onTapped: parent.clicked() }
     }
     // пилюля: вкл — белая, текст чёрный. Правый клик — список сетей/устройств, шеврон показывает, открыт ли
     component Pill: Rectangle {
@@ -540,8 +541,8 @@ PanelWindow {
             rotation: pill.picked ? 180 : 0
             Behavior on rotation { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
         }
-        TapHandler { onTapped: { root.pin(); pill.clicked(); } }
-        TapHandler { acceptedButtons: Qt.RightButton; onTapped: { root.pin(); pill.menu(); } }
+        TapHandler { onTapped: pill.clicked() }
+        TapHandler { acceptedButtons: Qt.RightButton; onTapped: pill.menu() }
     }
     // круглая плитка 68: вкл — белый круг. Правый клик — menu (у record — настройки записи), открыто — подпись белая
     component Tile: Column {
@@ -562,8 +563,8 @@ PanelWindow {
             color: tile.on ? Theme.fg : Theme.tile("quick")
             Behavior on color { ColorAnimation { duration: Theme.t } }
             Icon { anchors.centerIn: parent; text: tile.icon; font.pixelSize: 24; color: tile.on ? Theme.ink : Theme.fg }
-            TapHandler { onTapped: { root.pin(); tile.clicked(); } }
-            TapHandler { acceptedButtons: Qt.RightButton; onTapped: { root.pin(); tile.menu(); } }
+            TapHandler { onTapped: tile.clicked() }
+            TapHandler { acceptedButtons: Qt.RightButton; onTapped: tile.menu() }
         }
         Lb { anchors.horizontalCenter: parent.horizontalCenter; text: tile.name; px: 10; color: tile.picked ? Theme.fg : Theme.grey }
     }
@@ -574,6 +575,7 @@ PanelWindow {
         property string icon
         signal moved(real v)
         readonly property real shown: area.pressed ? area.v : value
+        readonly property bool dragging: area.pressed
         width: col.width
         height: 54
         radius: Theme.corner(27)
@@ -610,15 +612,11 @@ PanelWindow {
             anchors.fill: parent
             preventStealing: true
             function set(x) { v = Math.max(0, Math.min(1, x / width)); sl.moved(v); }
-            // pin на отпускании: в панели, открытой наведением, он отдаёт ей клавиатуру (None → Exclusive), и Hyprland на это
-            // отпускает все кнопки мыши — первый drag после peek доезжал до точки клика и обрывался
             onPressed: e => set(e.x)
             onPositionChanged: e => set(e.x)
-            onReleased: root.pin()
             // колесо: засечка — 5 %, тачпад (у него фаза жеста, у колеса нет) вчетверо медленнее, иначе свайп — полшкалы.
             // Копим до 2 %: мелкие шаги тачпада съедает округление подсветки, и каждый пускал бы brightnessctl.
-            // Без pin: прокрутка — не клик, панель с края закрывается сама и клавиатуру не берёт. Направление — пальцев,
-            // как у Slider в Qt: natural scroll (inverted) не разворачивает, вправо и от себя — больше
+            // Направление — пальцев, как у Slider в Qt: natural scroll (inverted) не разворачивает, вправо и от себя — больше
             onWheel: e => {
                 wacc += (e.inverted ? -1 : 1) * (e.angleDelta.y || -e.angleDelta.x) / 120 * 0.05 * (e.phase === Qt.NoScrollPhase ? 1 : 0.25);
                 if (Math.abs(wacc) < 0.02)
