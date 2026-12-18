@@ -77,7 +77,8 @@ PanelWindow {
         let best = null, score = -1;
         for (const f of formats) {
             const w = f.resolution.width, h = f.resolution.height;
-            if (w <= 0 || h <= 0 || Math.max(w, h) > 1920 || Math.min(w, h) > 1080) continue;
+            // Loopback devices can advertise placeholder modes such as 2x1.
+            if (w < 16 || h < 16 || Math.max(w, h) > 1920 || Math.min(w, h) > 1080) continue;
             const fps = f.maxFrameRate;
             if (fps < 15) continue;
             // Prefer 30 fps to a faster mode at the same resolution.
@@ -224,7 +225,7 @@ PanelWindow {
             opacity: hover.hovered && !drag.pressed ? 1 : 0
             visible: opacity > 0
             enabled: hover.hovered && !drag.pressed
-            Behavior on opacity { NumberAnimation { duration: 120 } }
+            Behavior on opacity { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
             ActionChip { label: ["16:10", "Native", "1:1"][root.crop]; onClicked: root.crop = (root.crop + 1) % 3 }
             ActionChip { label: "Flip"; onClicked: root.flipped = !root.flipped }
             ActionChip { label: "×"; danger: true; onClicked: root.close() }
