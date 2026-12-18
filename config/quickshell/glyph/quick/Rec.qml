@@ -11,16 +11,16 @@ Rectangle {
 
     readonly property var st: Theme.state
 
-    height: list.height + 32
-    radius: Theme.corner(30)
+    height: list.height + 28
+    radius: Theme.corner(28)
     color: Theme.tile("quick")
 
     Column {
         id: list
-        x: 16
-        y: 16
-        width: parent.width - 32
-        spacing: 8
+        x: 14
+        y: 14
+        width: parent.width - 28
+        spacing: 6
 
         Lb { x: 4; text: "recording · ~/videos" }
 
@@ -33,8 +33,8 @@ Rectangle {
         // старт/стоп; идёт запись — красная точка, единственное красное на панели
         Rectangle {
             width: list.width
-            height: 54
-            radius: Theme.corner(27)
+            height: 44
+            radius: Theme.corner(22)
             color: Theme.fg
             Row {
                 anchors.centerIn: parent
@@ -42,7 +42,7 @@ Rectangle {
                 Rectangle { visible: Sys.rec; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 5; color: Theme.accent }
                 Lb { anchors.verticalCenter: parent.verticalCenter; text: Sys.rec ? "stop recording" : "start recording"; color: Theme.ink }
             }
-            TapHandler { onTapped: root.start() }
+            TapHandler { onTapped: { root.touched(); root.start(); } }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
         }
     }
@@ -55,7 +55,7 @@ Rectangle {
         property int cur
         signal picked(int i)
         width: list.width
-        height: 44
+        height: 36
         Lb { x: 4; anchors.verticalCenter: parent.verticalCenter; text: ch.label; px: 10 }
         Rectangle {
             id: track

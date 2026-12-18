@@ -35,7 +35,8 @@ PanelWindow {
     }
     // открытый список: "wifi" | "bt" — под пилюлями (Picker), "rec" — под плитками (Rec), "" — ничего
     property string pick: ""
-    onShownChanged: if (shown) { Sys.earRun([]); Sys.refreshStatus(); } else pick = ""
+    onShownChanged: if (shown) { Sys.earRun([]); Sys.refreshStatus(); } else { pick = ""; bodyScroll.contentY = 0; }
+    onPickChanged: if (pick === "") bodyScroll.contentY = 0
     // курсор 500мс вне панели и полосы Hot — закрываем
     Timer { interval: 500; running: root.shown && root.peeked && seen.hovered && !keep.hovered && !edge.hovered; onTriggered: root.close() }
 
@@ -85,9 +86,11 @@ PanelWindow {
             HoverHandler { id: keep }
             Rectangle {
                 id: panel
+                readonly property real maxH: Math.max(200, stage.height - root.topClear - 28)
+                readonly property real bodyMax: Math.max(0, maxH - 44 - header.height - 16)
                 anchors { right: parent.right; rightMargin: 14 - 24 * (1 - root.t); bottom: parent.bottom; bottomMargin: 14 }
                 width: 470
-                height: col.height + 44
+                height: Math.min(maxH, header.height + 16 + col.height + 44)
                 opacity: root.t
                 radius: Theme.corner(36)
                 color: quickGlass.ready ? "transparent" : Theme.surf("quick", false)
@@ -105,31 +108,45 @@ PanelWindow {
                 Keys.onEscapePressed: root.close()
                 MouseArea { anchors.fill: parent } // клик по панели не закрывает
 
-                Column {
-                    id: col
+                // шапка закреплена вверху панели и никогда не уезжает за край экрана при раскрытии Rec/Picker
+                Item {
+                    id: header
                     x: 22
                     y: 22
                     width: parent.width - 44
-                    spacing: 16
-
-                    Item {
-                        width: parent.width
-                        height: 54
-                        Row {
-                            x: 6
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 14
-                            Num { anchors.verticalCenter: parent.verticalCenter; text: `${Theme.hh(clock.date)}:${Qt.formatTime(clock.date, "mm")}`; font.pixelSize: 44 }
-                            Lb { anchors.verticalCenter: parent.verticalCenter; text: Qt.locale("en_US").toString(clock.date, "ddd d MMM") }
-                        }
-                        Row {
-                            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                            spacing: 10
-                            Round { icon: "\u{F0100}"; onClicked: { root.close(); root.mirrorRequested(); } }
-                            Round { icon: "\u{F0493}"; onClicked: { root.close(); root.settingsRequested(); } } // настройки; шеллы — в их SHELL
-                            Round { icon: "\u{F0425}"; onClicked: { root.close(); root.powerRequested(); } }
-                        }
+                    height: 54
+                    Row {
+                        x: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 14
+                        Num { anchors.verticalCenter: parent.verticalCenter; text: `${Theme.hh(clock.date)}:${Qt.formatTime(clock.date, "mm")}`; font.pixelSize: 44 }
+                        Lb { anchors.verticalCenter: parent.verticalCenter; text: Qt.locale("en_US").toString(clock.date, "ddd d MMM") }
                     }
+                    Row {
+                        anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                        spacing: 10
+                        Round { icon: "\u{F0100}"; onClicked: { root.close(); root.mirrorRequested(); } }
+                        Round { icon: "\u{F0493}"; onClicked: { root.close(); root.settingsRequested(); } } // настройки; шеллы — в их SHELL
+                        Round { icon: "\u{F0425}"; onClicked: { root.close(); root.powerRequested(); } }
+                    }
+                }
+
+                Flickable {
+                    id: bodyScroll
+                    x: 22
+                    y: header.y + header.height + 16
+                    width: parent.width - 44
+                    height: Math.min(col.height, panel.bodyMax)
+                    contentWidth: width
+                    contentHeight: col.height
+                    clip: contentHeight > height
+                    interactive: contentHeight > height
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    Column {
+                        id: col
+                        width: parent.width
+                        spacing: 16
 
                     Column {
                         id: netSection
@@ -161,8 +178,8 @@ PanelWindow {
                         Item {
                             id: pickerWrap
                             readonly property bool open: root.pick === "wifi" || root.pick === "bt"
-                            readonly property real pickerMax: !open ? 0 : stage.height - root.topClear - 28 - 44 - 16 - pills.height
-                                - col.children.filter(c => c.visible && c !== netSection && c !== notes).reduce((s, c) => s + c.height + col.spacing, 0)
+                            readonly property real pickerMax: !open ? 0 : Math.max(0, panel.bodyMax - 16 - pills.height
+                                - col.children.filter(c => c.visible && c !== netSection && c !== notes).reduce((s, c) => s + c.height + col.spacing, 0))
                             width: parent.width
                             height: open ? (pickerLoader.item?.height ?? 0) + 16 : 0
                             Behavior on height { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
@@ -250,7 +267,7 @@ PanelWindow {
                             Tile { icon: "\u{F001D}"; name: "airplane"; on: Sys.air; onClicked: Sys.toggleAir() }
                             Tile { icon: "\u{F0176}"; name: "caffeine"; on: Sys.caffeine; onClicked: Sys.caffeine = !Sys.caffeine }
                             Tile { icon: on ? "\u{F036C}" : "\u{F036D}"; name: "mic"; on: Sys.micOn; onClicked: Sys.toggleMic() }
-                            Tile { icon: "\u{F044A}"; name: "record"; on: Sys.rec; picked: root.pick === "rec"; onClicked: { root.close(); Sys.toggleRec(); } onMenu: root.pick = picked ? "" : "rec" }
+                            Tile { icon: "\u{F044A}"; name: "record"; on: Sys.rec; picked: root.pick === "rec"; onClicked: { if (!Sys.rec) root.close(); Sys.toggleRec(); } onMenu: root.pick = picked ? "" : "rec" }
                             Tile { icon: "\u{F0483}"; name: "vpn"; on: Sys.vpn; onClicked: Sys.toggleVpn() }
                             Tile { icon: "\u{F050E}"; name: "dark"; on: !Theme.light; onClicked: Theme.setLight(!Theme.light) }
                         }
@@ -269,7 +286,7 @@ PanelWindow {
                                 y: 16
                                 width: parent.width
                                 active: recWrap.open || recWrap.height > 0
-                                sourceComponent: Rec { width: recLoader.width; visible: true; onTouched: root.pin(); onStart: { root.close(); Sys.toggleRec(); } }
+                                sourceComponent: Rec { width: recLoader.width; visible: true; onTouched: root.pin(); onStart: { if (!Sys.rec) root.close(); Sys.toggleRec(); } }
                             }
                         }
                     }
@@ -380,7 +397,7 @@ PanelWindow {
                     ListView {
                         id: notes
                         width: parent.width
-                        height: Math.max(0, Math.min(shown, stage.height - root.topClear - 28 - 44 - y))
+                        height: Math.max(0, Math.min(shown, panel.bodyMax - y))
                         visible: shown > 0
                         property real shown: contentHeight
                         Behavior on shown { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
@@ -450,6 +467,7 @@ PanelWindow {
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
