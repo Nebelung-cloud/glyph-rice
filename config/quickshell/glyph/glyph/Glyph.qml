@@ -86,7 +86,7 @@ Scope {
     }
 
     // Состояние клавиатуры берём из Hyprland, как и для индикатора раскладки в баре.
-    property string previousLayout: ""
+    property string previousLayout: Sys.kbd
     Connections {
         target: Sys
         function onKbdChanged() {
@@ -170,6 +170,7 @@ Scope {
     // схлопывается — нижние подтягиваются. Своя жизнь у каждой 4 с, наведение на стопку держит все.
     // Окно постоянного размера (под most плашек), мышь ловит только сама стопка
     PanelWindow {
+        id: islWin
         visible: root.popupsAllowed && stack.count > 0
         screen: root.noteScreen
         anchors.top: true
@@ -181,6 +182,16 @@ Scope {
         mask: Region { item: col }
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "glyph-island"
+
+        readonly property real screenW: (screen?.width ?? Quickshell.screens[0]?.width ?? 1920) / Theme.s
+        readonly property real screenH: (screen?.height ?? Quickshell.screens[0]?.height ?? 1080) / Theme.s
+        GlassWall {
+            id: islGlass
+            active: Theme.isGlass("island") && islWin.visible
+            screenName: islWin.screen?.name ?? ""
+            screenW: islWin.screenW
+            screenH: islWin.screenH
+        }
 
         Stage {
             Column {
@@ -219,6 +230,7 @@ Scope {
                         Timer { running: !c.leaving && !hov.hovered; interval: 4000; onTriggered: root.dismiss(c.key) }
 
                         Rectangle {
+                            id: pillBox
                             width: 140 + (600 - 140) * c.grow
                             height: 40 + (c.full - 40) * c.grow
                             x: (600 - width) / 2
@@ -226,8 +238,18 @@ Scope {
                             opacity: c.drop
                             radius: Theme.corner(Math.min(34, height / 2))
                             clip: true
-                            color: Theme.s1
-                            border { width: 1; color: c.crit ? Theme.red : Theme.fg }
+                            color: islGlass.ready ? "transparent" : Theme.surf("island", false)
+                            border { width: islGlass.ready ? 0 : 1; color: c.crit ? Theme.red : Theme.isGlass("island") ? Theme.fade(Theme.fg, Theme.light ? 0.35 : 0.45) : Theme.fg }
+                            Glass {
+                                wall: islGlass
+                                part: "island"
+                                rad: pillBox.radius
+                                rim: c.crit ? Theme.red : Theme.fade(Theme.fg, Theme.light ? 0.35 : 0.45)
+                                rx: (islWin.screenW - 600) / 2 + pillBox.x
+                                ry: (root.underBar ? 78 : 0) + col.y + c.y + pillBox.y
+                                sw: islWin.screenW
+                                sh: islWin.screenH
+                            }
 
                             // содержимое — в полный размер по центру: ширина текста не меняется, пока плашка растёт
                             Item {
@@ -243,13 +265,14 @@ Scope {
                                     width: 54
                                     height: 54
                                     radius: 27
-                                    color: Theme.s2
+                                    color: Theme.tile("island")
                                     Icon { anchors.centerIn: parent; visible: !img.visible; text: c.glyph || "\u{F009A}"; font.pixelSize: 24 }
                                     Image {
                                         id: img
                                         anchors.centerIn: parent
                                         width: 28
                                         height: 28
+                                        asynchronous: true
                                         visible: status === Image.Ready
                                         source: c.icon ? Quickshell.iconPath(c.icon, true) : ""
                                         sourceSize: Qt.size(28, 28)
@@ -350,7 +373,7 @@ Scope {
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 26 }
             Icon { text: "\u{F01DA}" }
             Lb { text: root.task?.summary ?? ""; color: Theme.fg }
-            Num { text: Math.round(root.progress * 100) + "%"; font.pixelSize: 26 }
+            Num { text: visible ? Math.round(root.progress * 100) + "%" : ""; font.pixelSize: 26 }
         }
     }
 
@@ -373,8 +396,8 @@ Scope {
         width: vertical ? Math.max(52, box.width + 24) : box.width + 32
         height: vertical ? box.height + 36 : 52
         radius: Theme.corner(Math.min(width, height) / 2)
-        color: Theme.s1
-        border { width: 1; color: Theme.s2 }
+        color: Theme.surf("island", false)
+        border { width: 1; color: Theme.rim("island") }
         Grid {
             id: box
             anchors.centerIn: parent

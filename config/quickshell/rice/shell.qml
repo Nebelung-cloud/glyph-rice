@@ -48,10 +48,11 @@ ShellRoot {
             focus: true
             Keys.onPressed: e => {
                 const n = root.shells.length;
+                if (e.key === Qt.Key_Escape) { Qt.quit(); e.accepted = true; return; }
+                if (!n) return;
                 if (e.key === Qt.Key_Left || e.key === Qt.Key_H) root.sel = (root.sel + n - 1) % n;
                 else if (e.key === Qt.Key_Right || e.key === Qt.Key_L || e.key === Qt.Key_Tab) root.sel = (root.sel + 1) % n;
                 else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) root.go(root.sel);
-                else if (e.key === Qt.Key_Escape) Qt.quit();
                 else return;
                 e.accepted = true;
             }

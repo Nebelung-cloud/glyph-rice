@@ -18,26 +18,27 @@ PanelWindow {
     signal settingsRequested
     signal portalRequested
 
-    property bool open: false
+    property bool shown: false
     // peeked — открыта наведением на правый край (Hot): клавиатуру не забирает, курсор ушёл с панели — закрывается сама
     property bool peeked: false
-    function toggle() { peeked = false; open = !open; }
-    function close() { open = false; }
+    function open() { peeked = false; shown = true; }
+    function toggle() { peeked = false; shown = !shown; }
+    function close() { shown = false; }
     // клик внутри — панель приколота: дальше закрывается как обычно (esc, мимо), наведение её больше не решает
     function pin() { peeked = false; }
-    function peek() {
-        if (open) return;
+    function peek(targetScreen) {
+        if (shown) return;
+        if (targetScreen) screen = targetScreen;
         peeked = true;
-        open = true;
+        shown = true;
     }
     // открытый список: "wifi" | "bt" — под пилюлями (Picker), "rec" — под плитками (Rec), "" — ничего
     property string pick: ""
-    onOpenChanged: if (open) Sys.earRun([]); else pick = ""
-    // курсор 500мс вне панели и полосы Hot — закрываем. seen: Hyprland не отдаёт курсор свежей поверхности, пока мышь не сдвинется —
-    // до первого движения неизвестно, где он, и панель ждёт (иначе у неподвижного курсора открывалась и тут же закрывалась)
-    Timer { interval: 500; running: root.open && root.peeked && seen.hovered && !keep.hovered && !edge.hovered; onTriggered: root.close() }
+    onShownChanged: if (shown) { Sys.earRun([]); Sys.refreshStatus(); } else pick = ""
+    // курсор 500мс вне панели и полосы Hot — закрываем
+    Timer { interval: 500; running: root.shown && root.peeked && seen.hovered && !keep.hovered && !edge.hovered; onTriggered: root.close() }
 
-    property real t: open ? 1 : 0
+    property real t: shown ? 1 : 0
     Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
 
     visible: t > 0
@@ -45,20 +46,29 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: open && !peeked ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: shown && !peeked ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "glyph-quick"
 
-    readonly property var wifi: Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null
-    readonly property var net: wifi?.networks.values.find(n => n.connected) ?? null
+    readonly property var wifi: Sys.wifiDev
+    readonly property var net: Sys.wifiNet
     readonly property var bt: Bluetooth.defaultAdapter
     readonly property var btDev: Bluetooth.devices.values.find(d => d.connected) ?? null
-    SystemClock { id: clock; precision: SystemClock.Minutes }
+    readonly property real topClear: Theme.state.barAt === "top" && Theme.scr(root.screen?.name, "bar") ? 78 : 0
+    SystemClock { id: clock; enabled: root.visible; precision: SystemClock.Minutes }
 
     Rectangle {
         anchors.fill: parent
-        color: "#000000"
-        opacity: 0.35 * root.t
+        color: Theme.bg
+        opacity: (Theme.isGlass("quick") ? 0.25 : 0.35) * root.t
         MouseArea { anchors.fill: parent; onClicked: root.close() }
+    }
+
+    GlassWall {
+        id: quickGlass
+        active: Theme.isGlass("quick") && root.visible
+        screenName: root.screen?.name ?? ""
+        screenW: stage.width
+        screenH: stage.height
     }
 
     Stage {
@@ -79,8 +89,17 @@ PanelWindow {
                 height: col.height + 44
                 opacity: root.t
                 radius: Theme.corner(36)
-                color: Theme.s1
-                border { width: 1; color: Theme.s2 }
+                color: quickGlass.ready ? "transparent" : Theme.surf("quick", false)
+                border { width: quickGlass.ready ? 0 : 1; color: Theme.rim("quick") }
+                Glass {
+                    wall: quickGlass
+                    part: "quick"
+                    rad: panel.radius
+                    rx: stage.width - panel.width - panel.anchors.rightMargin
+                    ry: stage.height - panel.height - 14
+                    sw: stage.width
+                    sh: stage.height
+                }
                 focus: true
                 Keys.onEscapePressed: root.close()
                 MouseArea { anchors.fill: parent } // клик по панели не закрывает
@@ -111,7 +130,7 @@ PanelWindow {
                     }
 
                     Column {
-                        id: nets
+                        id: netSection
                         width: parent.width
                         Row {
                             id: pills
@@ -136,23 +155,29 @@ PanelWindow {
                                 onMenu: root.pick = picked ? "" : "bt"
                             }
                         }
-                        // список выезжает высотой, как уведомления. Отступ над ним — внутри: Column вставил бы свой рывком
+                        // список выезжает высотой, как уведомления; Picker грузится лениво только при выборе wifi/bt
                         Item {
+                            id: pickerWrap
+                            readonly property bool open: root.pick === "wifi" || root.pick === "bt"
+                            readonly property real pickerMax: !open ? 0 : stage.height - root.topClear - 28 - 44 - 16 - pills.height
+                                - col.children.filter(c => c.visible && c !== netSection && c !== notes).reduce((s, c) => s + c.height + col.spacing, 0)
                             width: parent.width
-                            height: picker.open ? picker.height + 16 : 0
+                            height: open ? (pickerLoader.item?.height ?? 0) + 16 : 0
                             Behavior on height { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
                             visible: height > 0
                             clip: true
-                            Picker {
-                                id: picker
+                            Loader {
+                                id: pickerLoader
                                 y: 16
                                 width: parent.width
-                                kind: root.pick
-                                onTouched: root.pin()
-                                onPortalRequested: root.portalRequested()
-                                // потолок — экран минус остальная панель (уведомления сожмутся до нуля): шесть сетей не выталкивают шапку за экран
-                                max: stage.height - 28 - 44 - 16 - pills.height
-                                    - col.children.filter(c => c.visible && c !== nets && c !== notes).reduce((s, c) => s + c.height + col.spacing, 0)
+                                active: pickerWrap.open || pickerWrap.height > 0
+                                sourceComponent: Picker {
+                                    width: pickerLoader.width
+                                    kind: root.pick
+                                    onTouched: root.pin()
+                                    onPortalRequested: root.portalRequested()
+                                    max: pickerWrap.pickerMax
+                                }
                             }
                         }
                     }
@@ -179,7 +204,7 @@ PanelWindow {
                             width: parent.width
                             height: 54
                             radius: Theme.corner(27)
-                            color: Theme.s2
+                            color: Theme.tile("quick")
                             readonly property real cell: (width - 12) / Math.max(1, Sys.ancModes.length)
                             readonly property int at: Sys.ancModes.findIndex(m => m[0] === Sys.ear?.mode)
                             Rectangle {
@@ -209,28 +234,42 @@ PanelWindow {
                         }
                     }
 
-                    Grid {
+                    // плитки и настройки записи в общей колонке без spacing: отступ над Rec внутри recWrap, иначе col вставил бы свой рывком
+                    Column {
+                        id: tileSection
                         width: parent.width
-                        columns: 4
-                        rowSpacing: 14
-                        Tile { icon: "\u{F009B}"; name: "dnd"; on: Theme.state.dnd; onClicked: Theme.state.dnd = !Theme.state.dnd }
-                        Tile { icon: "\u{F0594}"; name: "night"; on: Sys.night; onClicked: Sys.toggleNight() }
-                        Tile { icon: "\u{F001D}"; name: "airplane"; on: Sys.air; onClicked: Sys.toggleAir() }
-                        Tile { icon: "\u{F0176}"; name: "caffeine"; on: Sys.caffeine; onClicked: Sys.caffeine = !Sys.caffeine }
-                        Tile { icon: on ? "\u{F036C}" : "\u{F036D}"; name: "mic"; on: Sys.micOn; onClicked: Sys.toggleMic() }
-                        Tile { icon: "\u{F044A}"; name: "record"; on: Sys.rec; picked: root.pick === "rec"; onClicked: { root.close(); Sys.toggleRec(); } onMenu: root.pick = picked ? "" : "rec" }
-                        Tile { icon: "\u{F0483}"; name: "vpn"; on: Sys.vpn; onClicked: Sys.toggleVpn() }
-                        Tile { icon: "\u{F050E}"; name: "dark"; on: !Theme.light; onClicked: Theme.setLight(!Theme.light) }
-                    }
 
-                    // настройки записи выезжают высотой, как список сетей/устройств. Отступ над панелькой — внутри: Column вставил бы свой рывком
-                    Item {
-                        width: parent.width
-                        height: root.pick === "rec" ? rec.height + 16 : 0
-                        Behavior on height { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
-                        visible: height > 0
-                        clip: true
-                        Rec { id: rec; y: 16; width: parent.width; onTouched: root.pin(); onStart: { root.close(); Sys.toggleRec(); } }
+                        Grid {
+                            width: parent.width
+                            columns: 4
+                            rowSpacing: 14
+                            Tile { icon: "\u{F009B}"; name: "dnd"; on: Theme.state.dnd; onClicked: Theme.state.dnd = !Theme.state.dnd }
+                            Tile { icon: "\u{F0594}"; name: "night"; on: Sys.night; onClicked: Sys.toggleNight() }
+                            Tile { icon: "\u{F001D}"; name: "airplane"; on: Sys.air; onClicked: Sys.toggleAir() }
+                            Tile { icon: "\u{F0176}"; name: "caffeine"; on: Sys.caffeine; onClicked: Sys.caffeine = !Sys.caffeine }
+                            Tile { icon: on ? "\u{F036C}" : "\u{F036D}"; name: "mic"; on: Sys.micOn; onClicked: Sys.toggleMic() }
+                            Tile { icon: "\u{F044A}"; name: "record"; on: Sys.rec; picked: root.pick === "rec"; onClicked: { root.close(); Sys.toggleRec(); } onMenu: root.pick = picked ? "" : "rec" }
+                            Tile { icon: "\u{F0483}"; name: "vpn"; on: Sys.vpn; onClicked: Sys.toggleVpn() }
+                            Tile { icon: "\u{F050E}"; name: "dark"; on: !Theme.light; onClicked: Theme.setLight(!Theme.light) }
+                        }
+
+                        // настройки записи выезжают высотой, как список сетей/устройств; Rec грузится лениво
+                        Item {
+                            id: recWrap
+                            readonly property bool open: root.pick === "rec"
+                            width: parent.width
+                            height: open ? (recLoader.item?.height ?? 0) + 16 : 0
+                            Behavior on height { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                            visible: height > 0
+                            clip: true
+                            Loader {
+                                id: recLoader
+                                y: 16
+                                width: parent.width
+                                active: recWrap.open || recWrap.height > 0
+                                sourceComponent: Rec { width: recLoader.width; visible: true; onTouched: root.pin(); onStart: { root.close(); Sys.toggleRec(); } }
+                            }
+                        }
                     }
 
                     Slider { icon: "\u{F00E0}"; visible: Sys.hasBri; value: Sys.bri; onMoved: v => Sys.setBri(v) }
@@ -247,7 +286,7 @@ PanelWindow {
                             width: parent.width - game.width - 12
                             height: 54
                             radius: Theme.corner(27)
-                            color: Theme.s2
+                            color: Theme.tile("quick")
                             readonly property real cell: (width - 12) / Rules.modeCount
                             Rectangle {
                                 x: 6 + modes.cell * Rules.mode
@@ -297,7 +336,7 @@ PanelWindow {
                             width: 54
                             height: 54
                             radius: 27
-                            color: Rules.store.game ? Theme.fg : Theme.s2
+                            color: Rules.store.game ? Theme.fg : Theme.tile("quick")
                             Behavior on color { ColorAnimation { duration: Theme.t } }
                             Icon { anchors.centerIn: parent; text: "\u{F0297}"; font.pixelSize: 22; color: Rules.store.game ? Theme.ink : Theme.fg }
                             TapHandler { onTapped: { root.pin(); Rules.store.game = !Rules.store.game; } }
@@ -311,12 +350,12 @@ PanelWindow {
                         width: parent.width
                         height: 86
                         radius: Theme.corner(30)
-                        color: Theme.s2
-                        Art { id: mart; x: 12; anchors.verticalCenter: parent.verticalCenter; width: 62; height: 62; step: 4; url: Media.player?.trackArtUrl ?? "" }
+                        color: Theme.tile("quick")
+                        Art { id: mart; x: 12; anchors.verticalCenter: parent.verticalCenter; width: 62; height: 62; step: 4; url: root.visible ? (Media.player?.trackArtUrl ?? "") : "" }
                         Column {
                             anchors { left: mart.right; leftMargin: 16; right: mctl.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
-                            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight; text: Media.player?.trackTitle || "Nothing on"; font { family: Theme.ui; pixelSize: 16; weight: Font.DemiBold } color: Theme.fg }
-                            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight; text: Media.player?.trackArtist ?? ""; font { family: Theme.ui; pixelSize: 13 } color: Theme.grey }
+                            Text { textFormat: Text.PlainText; width: parent.width; maximumLineCount: 1; elide: Text.ElideRight; text: Media.title || "Nothing on"; font { family: Theme.ui; pixelSize: 16; weight: Font.DemiBold } color: Theme.fg }
+                            Text { textFormat: Text.PlainText; width: parent.width; maximumLineCount: 1; elide: Text.ElideRight; text: Media.artist; font { family: Theme.ui; pixelSize: 13 } color: Theme.grey }
                         }
                         Controls { id: mctl; anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter } size: 20; play: 44 }
                     }
@@ -339,9 +378,8 @@ PanelWindow {
                     ListView {
                         id: notes
                         width: parent.width
-                        height: Math.max(0, Math.min(shown, stage.height - 28 - 44 - y))
+                        height: Math.max(0, Math.min(shown, stage.height - root.topClear - 28 - 44 - y))
                         visible: shown > 0
-                        // плавно — по контенту (clear all, dismiss); потолок сразу: Picker или плеер выше не выталкивают шапку за экран
                         property real shown: contentHeight
                         Behavior on shown { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
                         clip: true
@@ -355,7 +393,7 @@ PanelWindow {
                             width: notes.width
                             height: body.height + 32
                             radius: Theme.corner(26)
-                            color: Theme.s2
+                            color: Theme.tile("quick")
                             border { width: n.urgency === NotificationUrgency.Critical ? 1 : 0; color: Theme.red }
 
                             Rectangle {
@@ -371,6 +409,7 @@ PanelWindow {
                                     anchors.centerIn: parent
                                     width: 24
                                     height: 24
+                                    asynchronous: true
                                     visible: status === Image.Ready
                                     source: n.appIcon ? Quickshell.iconPath(n.appIcon, true) : ""
                                     sourceSize: Qt.size(24, 24)
@@ -429,7 +468,7 @@ PanelWindow {
         width: 44
         height: 44
         radius: 22
-        color: Theme.s2
+        color: Theme.tile("quick")
         Icon { anchors.centerIn: parent; text: parent.icon }
         TapHandler { onTapped: { root.pin(); parent.clicked(); } }
     }
@@ -446,7 +485,7 @@ PanelWindow {
         width: (col.width - 12) / 2
         height: 76
         radius: Theme.corner(38)
-        color: on ? Theme.fg : Theme.s2
+        color: on ? Theme.fg : Theme.tile("quick")
         Behavior on color { ColorAnimation { duration: Theme.t } }
         Rectangle {
             id: pi
@@ -500,7 +539,7 @@ PanelWindow {
             width: 68
             height: 68
             radius: 34
-            color: tile.on ? Theme.fg : Theme.s2
+            color: tile.on ? Theme.fg : Theme.tile("quick")
             Behavior on color { ColorAnimation { duration: Theme.t } }
             Icon { anchors.centerIn: parent; text: tile.icon; font.pixelSize: 24; color: tile.on ? Theme.ink : Theme.fg }
             TapHandler { onTapped: { root.pin(); tile.clicked(); } }
@@ -518,7 +557,7 @@ PanelWindow {
         width: col.width
         height: 54
         radius: Theme.corner(27)
-        color: Theme.s2
+        color: Theme.tile("quick")
         // пустая часть — точки шагом 11. Не svg-плиткой: она растрируется в 11px и мылится масштабом холста
         Row {
             x: 10

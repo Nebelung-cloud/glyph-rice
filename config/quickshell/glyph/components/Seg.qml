@@ -11,6 +11,8 @@ Grid {
     property color on: Theme.fg
     property color off: Theme.s3
     readonly property int lit: Math.round(n * Math.max(0, Math.min(1, f)))
+    readonly property real segW: vertical ? width : (width - (n - 1) * spacing) / Math.max(1, n)
+    readonly property real segH: vertical ? (height - (n - 1) * spacing) / Math.max(1, n) : height
 
     columns: vertical ? 1 : n
     spacing: 4
@@ -21,8 +23,8 @@ Grid {
         Rectangle {
             required property int index
             readonly property int k: root.vertical ? root.n - 1 - index : index
-            width: root.vertical ? root.width : (root.width - (root.n - 1) * root.spacing) / root.n
-            height: root.vertical ? (root.height - (root.n - 1) * root.spacing) / root.n : root.height
+            width: root.segW
+            height: root.segH
             radius: Math.min(width, height) / 2
             color: k < root.lit ? root.on : root.off
         }

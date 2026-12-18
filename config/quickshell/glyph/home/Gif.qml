@@ -61,9 +61,9 @@ Item {
         }
     }
 
-    // источники текстур — соседи эффекта с opacity 0, см. Wall
-    AnimatedImage { id: a; anchors.fill: fx; opacity: 0; playing: root.playing && root.cur === a || run.running }
-    AnimatedImage { id: b; anchors.fill: fx; opacity: 0; playing: root.playing && root.cur === b || run.running }
+    // cache: false — QMovie иначе держит все 67+ декодированных кадров в RAM (~14–50+ MB)
+    AnimatedImage { id: a; anchors.fill: fx; opacity: 0; cache: false; playing: root.playing && root.cur === a || run.running }
+    AnimatedImage { id: b; anchors.fill: fx; opacity: 0; cache: false; playing: root.playing && root.cur === b || run.running }
 
     ShaderEffect {
         id: fx

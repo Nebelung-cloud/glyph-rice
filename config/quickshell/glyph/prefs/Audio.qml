@@ -10,8 +10,8 @@ Row {
     id: root
 
     property bool live: true // the meters capture only while the page is on screen
-    readonly property var outs: devs(true)
-    readonly property var ins: devs(false)
+    readonly property var outs: live ? devs(true) : []
+    readonly property var ins: live ? devs(false) : []
     readonly property string caption: `audio · pipewire · ${outs.length} out · ${ins.length} in`
     readonly property var searchItems: [...output.searchItems, ...input.searchItems]
 

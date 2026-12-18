@@ -18,17 +18,21 @@ PanelWindow {
     // ponytail: кэш картинок общий с demonshot — те же файлы в XDG_RUNTIME_DIR, чистится с выходом из сессии
     readonly property string cache: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/demonshot-clip-"
 
-    property var entries: [] // { id, text, type }
+    property var entries: [] // { id, text, lower, preview, type }
     property var held: []
     property int filter: 0
     property int sel: 0
     property var cached: ({}) // id картинок, уже лежащих в кэше
+    property var failed: ({})
+    property var imgQueue: []
+    property var imgQueued: ({})
+    property string _lastRaw: ""
     readonly property string query: input.text.toLowerCase()
 
     readonly property var view: entries.filter(e =>
         (filter === 0 || filter === 2 && e.type === "link" || filter === 3 && e.type === "image"
             || filter === 1 && e.type !== "link" && e.type !== "image")
-        && e.text.toLowerCase().includes(query))
+        && (!query || e.lower.includes(query)))
     readonly property var cur: view[sel] ?? null
     // полное содержимое выбранной записи; пока не пришло — превью из списка
     property string full: ""
@@ -78,17 +82,49 @@ PanelWindow {
         held = held.includes(id) ? held.filter(h => h !== id) : [...held, id];
         heldFile.setText(held.join("\n"));
     }
+    function ensureCached(id, urgent) {
+        if (!id || cached[id] || failed[id] || imgQueued[id]) return;
+        imgQueued[id] = true;
+        if (urgent) imgQueue.unshift(id);
+        else imgQueue.push(id);
+        pumpImgQueue();
+    }
+    function pumpImgQueue() {
+        for (const w of [imgW0, imgW1]) {
+            if (!w.running && imgQueue.length) {
+                const id = imgQueue.shift();
+                w.imgId = id;
+                w.exec(["sh", "-c", 'f="$1$2"; [ -s "$f" ] || { cliphist decode "$2" > "$f.$$" && mv "$f.$$" "$f" || { rm -f "$f.$$"; exit 1; }; }', "sh", root.cache, id]);
+            }
+        }
+    }
+    function finishImg(id, code) {
+        delete imgQueued[id];
+        if (code === 0) cached = Object.assign({}, cached, { [id]: true });
+        else failed[id] = true;
+        pumpImgQueue();
+    }
+    Process { id: imgW0; property string imgId: ""; onExited: code => root.finishImg(imgId, code) }
+    Process { id: imgW1; property string imgId: ""; onExited: code => root.finishImg(imgId, code) }
+
     function burn() {
         const it = cur;
         if (!it || held.includes(it.id)) return;
-        del.exec(["sh", "-c", 'printf "%s\\t\\n" "$1" | cliphist delete', "sh", it.id]);
+        // оптимистично убираем строку и чистим кэш в tmpfs
+        entries = entries.filter(e => e.id !== it.id);
+        _lastRaw = "";
+        Quickshell.execDetached(["sh", "-c", 'printf "%s\\t\\n" "$1" | cliphist delete; rm -f "$2$1" "$2$1".*', "sh", it.id, root.cache]);
     }
 
     onQueryChanged: sel = 0
     onFilterChanged: sel = 0
     onViewChanged: sel = Math.max(0, Math.min(sel, view.length - 1))
     onSelChanged: rows.positionViewAtIndex(sel, ListView.Contain)
-    onCurChanged: if (cur) decode.restart()
+    onCurChanged: {
+        if (!cur || !shown) return;
+        if (cur.type === "image") ensureCached(cur.id, true);
+        else decode.restart();
+    }
     onVisibleChanged: if (visible) input.forceActiveFocus()
 
     Process {
@@ -96,24 +132,37 @@ PanelWindow {
         command: ["cliphist", "list"]
         stdout: StdioCollector {
             onStreamFinished: {
-                root.entries = text.split("\n").filter(l => l.includes("\t")).map(l => {
-                    const t = l.slice(l.indexOf("\t") + 1);
-                    return { id: l.slice(0, l.indexOf("\t")), text: t, type: root.kind(t) };
-                });
+                if (text === root._lastRaw) return;
+                root._lastRaw = text;
+                const parsed = [];
+                const liveImg = [];
+                for (const l of text.split("\n")) {
+                    const tab = l.indexOf("\t");
+                    if (tab < 0) continue;
+                    const id = l.slice(0, tab);
+                    const t = l.slice(tab + 1);
+                    const type = root.kind(t);
+                    parsed.push({ id, text: t, lower: t.toLowerCase(), preview: t.replace(/\s+/g, " ").trim(), type });
+                    if (type === "image") liveImg.push(id);
+                }
+                root.entries = parsed;
+                // подчищаем осиротевшие картинки в $XDG_RUNTIME_DIR (tmpfs = RAM), которых уже нет в cliphist
+                Quickshell.execDetached(["sh", "-c",
+                    'pfx=$1; shift; keep=" $* "; for f in "$pfx"*; do [ -e "$f" ] || continue; id=${f#"$pfx"}; case $keep in *" $id "*) ;; *) rm -f "$f" ;; esac; done',
+                    "sh", root.cache].concat(liveImg));
             }
         }
     }
-    Process { id: del; onExited: list.running = true }
     Process {
         id: dec
         stdout: StdioCollector { onStreamFinished: { root.full = text; root.fullId = root.decId; } }
     }
-    // стрелку держат — не дёргаем cliphist на каждую строку. Бинарное не раскодируем: картинки кэширует строка, прочее — мусор
+    // стрелку держат — не дёргаем cliphist на каждую строку. Бинарное не раскодируем: картинки кэширует очередь, прочее — мусор
     Timer {
         id: decode
         interval: 80
         onTriggered: {
-            if (!root.cur || root.cur.text.startsWith("[[ binary data")) return;
+            if (!root.visible || !root.cur || root.cur.text.startsWith("[[ binary data")) return;
             root.decId = root.cur.id;
             dec.exec(["sh", "-c", 'cliphist decode "$1" | head -c 4000', "sh", root.cur.id]);
         }
@@ -121,6 +170,8 @@ PanelWindow {
     FileView {
         id: heldFile
         path: Quickshell.statePath("clip-held")
+        blockLoading: true
+        atomicWrites: true
         printErrors: false
         onLoaded: root.held = text().split("\n").filter(l => l)
     }
@@ -135,9 +186,17 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.scrim
+        color: Theme.isGlass("panels") ? Theme.fade(Theme.bg, 0.42) : Theme.scrim
         opacity: root.t
         MouseArea { anchors.fill: parent; onClicked: root.close() }
+    }
+
+    GlassWall {
+        id: panelGlass
+        active: Theme.isGlass("panels") && root.visible
+        screenName: root.screen?.name ?? ""
+        screenW: stage.width
+        screenH: stage.height
     }
 
     Stage {
@@ -151,8 +210,9 @@ PanelWindow {
             height: Math.min(stage.height - 280, 760)
             opacity: root.t
             radius: Theme.corner(44)
-            color: Theme.s1
-            border { width: 1; color: Theme.s2 }
+            color: panelGlass.ready ? "transparent" : Theme.surf("panels", false)
+            border { width: panelGlass.ready ? 0 : 1; color: Theme.rim("panels") }
+            Glass { wall: panelGlass; part: "panels"; rad: panel.radius; rx: panel.x; ry: panel.y; sw: stage.width; sh: stage.height }
             MouseArea { anchors.fill: parent }
 
             // поиск: пилюля, красная каретка, чипы фильтров — как у лаунчера
@@ -163,7 +223,7 @@ PanelWindow {
                 width: parent.width - 68
                 height: 66
                 radius: Theme.corner(33)
-                color: Theme.s2
+                color: Theme.tile("panels")
 
                 Icon { id: lens; x: 24; anchors.verticalCenter: parent.verticalCenter; text: "\u{F0349}"; color: Theme.grey; font.pixelSize: 22 }
                 TextInput {
@@ -245,7 +305,7 @@ PanelWindow {
                 id: card
                 anchors { left: rows.right; leftMargin: 24; right: parent.right; rightMargin: 34; top: head.top; bottom: parent.bottom; bottomMargin: 34 }
                 radius: Theme.corner(40)
-                color: Theme.s2
+                color: Theme.tile("panels")
 
                 Lb { id: kindLb; x: 30; y: 30; text: root.cur ? `${root.cur.type} · ${root.sel + 1} of ${root.view.length}` : "" }
                 Row {
@@ -258,6 +318,7 @@ PanelWindow {
                 Loader {
                     anchors { left: parent.left; right: parent.right; top: kindLb.bottom; bottom: parent.bottom; margins: 30; topMargin: 26 }
                     clip: true
+                    active: root.visible
                     sourceComponent: root.cur ? ({ text: textPv, code: codePv, link: linkPv, color: colorPv, image: imagePv, file: filePv })[root.cur.type] : emptyPv
                 }
             }
@@ -294,7 +355,7 @@ PanelWindow {
             width: 48
             height: 48
             radius: 24
-            color: row.type === "color" ? root.rgb(row.modelData.text) : row.on ? Theme.ink : Theme.s2
+            color: row.type === "color" ? root.rgb(row.modelData.text) : row.on ? Theme.ink : Theme.tile("panels")
             border { width: row.type === "color" ? 1 : 0; color: Theme.s3 }
             Icon {
                 anchors.centerIn: parent
@@ -302,20 +363,19 @@ PanelWindow {
                 text: root.types[row.type]
                 font.pixelSize: 22
             }
-            Art {
+            Loader {
                 anchors.fill: parent
-                visible: row.type === "image"
-                step: 3
-                url: root.cached[row.modelData.id] ? "file://" + root.cache + row.modelData.id : ""
+                active: root.visible && row.type === "image"
+                sourceComponent: Art {
+                    step: 3
+                    cache: false
+                    thumbSize: Qt.size(48, 48)
+                    url: root.cached[row.modelData.id] ? "file://" + root.cache + row.modelData.id : ""
+                }
             }
         }
-        // картинку — в кэш, когда строка впервые показалась: вся история разом — сотни МБ в tmpfs.
-        // Через временный файл, чтобы превью не схватило недописанный
-        Process {
-            running: row.type === "image" && !root.cached[row.modelData.id]
-            command: ["sh", "-c", 'f="$1$2"; [ -s "$f" ] || { cliphist decode "$2" > "$f.$$" && mv "$f.$$" "$f"; }', "sh", root.cache, row.modelData.id]
-            onExited: code => { if (!code) root.cached = Object.assign({}, root.cached, { [row.modelData.id]: true }); }
-        }
+        Component.onCompleted: if (row.type === "image") root.ensureCached(row.modelData.id, false)
+        onModelDataChanged: if (row.type === "image") root.ensureCached(row.modelData.id, false)
         Column {
             anchors { left: dot.right; leftMargin: 14; right: tail.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
             spacing: 3
@@ -323,7 +383,7 @@ PanelWindow {
                 width: parent.width
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: row.m ? `${row.m[2]}×${row.m[3]}` : row.modelData.text.replace(/\s+/g, " ").trim()
+                text: row.m ? `${row.m[2]}×${row.m[3]}` : row.modelData.preview
                 font { family: Theme.ui; pixelSize: 15; weight: Font.Medium }
                 color: row.on ? Theme.ink : Theme.fg
             }
@@ -410,8 +470,9 @@ PanelWindow {
             Image {
                 width: parent.width
                 height: parent.height - dims.height - parent.spacing
-                source: root.cached[root.cur?.id] ? "file://" + root.cache + root.cur.id : ""
-                sourceSize: Qt.size(width, height)
+                source: width > 0 && height > 0 && root.cached[root.cur?.id] ? "file://" + root.cache + root.cur.id : ""
+                sourceSize: Qt.size(Math.max(1, width), Math.max(1, height))
+                cache: false
                 fillMode: Image.PreserveAspectFit
                 horizontalAlignment: Image.AlignLeft
                 asynchronous: true

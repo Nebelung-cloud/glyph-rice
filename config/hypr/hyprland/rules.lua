@@ -4,7 +4,9 @@ local vars = require("variables")
 ---- Window rules ----
 ----------------------
 
-hl.window_rule({ match = { fullscreen = false }, opacity = vars.windowOpacity .. " override" })
+if vars.windowOpacity ~= 1 then
+    hl.window_rule({ match = { fullscreen = false }, opacity = vars.windowOpacity .. " override" })
+end
 
 -- приложения (kitty) сами просят maximize при открытии — игнорируем, тайлинг решает сам
 hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
@@ -32,16 +34,18 @@ hl.window_rule({ match = { class = "PandoraLauncher", title = "Minecraft Game Ou
 
 hl.window_rule({ match = { tag = "float" }, float = true })
 
--- Opaque Apps (Terminal, Image Viewers, Creative Software, Games) as they prefer native transparency as required
+-- Opaque Apps (Image Viewers, Creative Software, Games) as they prefer native transparency as required
+-- kitty управляет своей прозрачностью сам (background_opacity в kitty.conf + Theme.apply)
 hl.window_rule({
     match = {
         class =
-        "kitty|equibop|org.quickshell|com.t3tools.T3Code|imv|swappy|krita|gimp|inkscape|darktable|resolve|kdenlive|shotcut|blender|godot|(steam_app_(default|[0-9]+))|gamescope",
+        "equibop|org.quickshell|com.t3tools.T3Code|zen|firefox|org\\.telegram\\.desktop|TelegramDesktop|Spotify|thunar|org\\.pulseaudio\\.pavucontrol|clash-verge|code|codium|imv|swappy|krita|gimp|inkscape|darktable|resolve|kdenlive|shotcut|blender|godot|(steam_app_(default|[0-9]+))|gamescope",
     },
     tag   = "+opaque_app",
 })
 
 hl.window_rule({ match = { tag = "opaque_app" }, opaque = true })
+hl.window_rule({ match = { class = "kitty" }, opacity = "1 override" })
 
 -- Sized & Centered Floaters
 hl.window_rule({ match = { class = "org.quickshell", title = "Rice" }, float = true, center = true }) -- переключатель шеллов
@@ -49,6 +53,13 @@ hl.window_rule({ match = { class = "kitty", title = "nmtui" }, tag = "+float_60_
 hl.window_rule({ match = { class = "org.pulseaudio.pavucontrol|yad-icon-browser" }, tag = "+float_60_70" })
 hl.window_rule({ match = { class = "org.gnome.Settings" }, tag = "+float_70_80" })
 hl.window_rule({ match = { class = "nwg-look" }, tag = "+float_50_60" })
+hl.window_rule({
+    match             = { title = ".*Bitwarden.*" },
+    float             = true,
+    size              = "(monitor_w*0.2) (monitor_h*0.54)",
+    center            = true,
+    keep_aspect_ratio = true,
+})
 
 hl.window_rule({
     match  = { tag = "float_60_70" },
@@ -132,4 +143,4 @@ hl.layer_rule({ match = { namespace = "demonshot-.*" }, no_anim = true })
 -- glyph: полосы-OSD, остров, быстрые настройки и свои модули рисуют появление сами — компоновщик не мешает (и не тормозит OSD);
 -- меню питания своей анимации нет — мягкий fade
 hl.layer_rule({ match = { namespace = "glyph-power" }, animation = "fade" })
-hl.layer_rule({ match = { namespace = "glyph-(launcher|edge|island|buds|quick|home|bar|caffeine|shot|clip|charms|vpn|deck|prefs|hot|cal|wall|back|note)" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "glyph-(launcher|edge|island|buds|quick|home|bar|caffeine|shot|clip|charms|vpn|deck|deck-hot|prefs|hot|cal|wall|back|note)" }, no_anim = true })

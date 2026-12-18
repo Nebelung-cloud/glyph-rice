@@ -6,7 +6,9 @@ hl.config({
         animate_mouse_windowdragging = false,
 
         disable_hyprland_logo        = true,
+        disable_splash_rendering     = true,
         force_default_wallpaper      = 0,
+        vrr                          = 2,
 
         on_focus_under_fullscreen    = 2,
         allow_session_lock_restore   = true,
@@ -21,9 +23,15 @@ hl.config({
     },
 
     -- без авто-HDR: окно Chromium/Electron в fullscreen переключало панель в HDR — модсет (экран моргает, ~1 с
-    -- компоновщик стоит) и SDR в HDR темнее
+    -- компоновщик стоит) и SDR в HDR темнее; direct_scanout = 2 обходит компоновщик в полноэкранных играх
     render = {
-        cm_auto_hdr = 0,
+        cm_auto_hdr    = 0,
+        direct_scanout = 2,
+    },
+
+    ecosystem = {
+        no_update_news  = true,
+        no_donation_nag = true,
     },
 
     debug = {

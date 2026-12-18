@@ -18,6 +18,7 @@ Stage {
         title, index, detail: "Section", aliases: pages.find(page => page.k === index)?.searchAliases ?? ""
     }))
     readonly property var entries: {
+        if (!visible) return [];
         const items = groups.slice();
         for (const page of pages) {
             for (const item of page.searchItems.filter(Boolean)) {

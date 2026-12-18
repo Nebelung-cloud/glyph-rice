@@ -11,49 +11,73 @@ import qs.components
 PanelWindow {
     id: root
 
-    property bool open: false
-    function toggle() { open = !open; }
-    function close() { open = false; }
+    property bool shown: false
+    function open() { shown = true; }
+    function toggle() { shown ? close() : open(); }
+    function close() { shown = false; }
     property int shift: 0 // месяцев от текущего
-    onOpenChanged: if (open) shift = 0
+    onShownChanged: if (shown) shift = 0
 
-    property real t: open ? 1 : 0
+    property real t: shown ? 1 : 0
     Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
 
     visible: t > 0
+    onVisibleChanged: if (visible) panel.forceActiveFocus()
     anchors { left: true; right: true; top: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "glyph-cal"
 
-    SystemClock { id: clock; precision: SystemClock.Hours }
+    SystemClock { id: clock; enabled: root.visible; precision: SystemClock.Hours }
     readonly property var en: Qt.locale("en_US")
-    readonly property var month: new Date(clock.date.getFullYear(), clock.date.getMonth() + shift, 1)
+    readonly property int todayY: clock.date.getFullYear()
+    readonly property int todayM: clock.date.getMonth()
+    readonly property int todayD: clock.date.getDate()
+    readonly property var month: new Date(todayY, todayM + shift, 1)
     readonly property int lead: (month.getDay() + 6) % 7 // дней прошлого месяца до понедельника
 
     Rectangle {
         anchors.fill: parent
-        color: "#000000"
-        opacity: 0.35 * root.t
+        color: Theme.bg
+        opacity: (Theme.isGlass("panels") ? 0.25 : 0.35) * root.t
         MouseArea { anchors.fill: parent; onClicked: root.close() }
     }
 
+    GlassWall {
+        id: calGlass
+        active: Theme.isGlass("panels") && root.visible
+        screenName: root.screen?.name ?? ""
+        screenW: stage.width
+        screenH: stage.height
+    }
+
     Stage {
+        id: stage
         Rectangle {
             id: panel
             // внутренний край пилюли бара (14 + 64) и зазор 14, выезжает от бара; поперёк — по центру, где часы
             readonly property real off: 92 - 24 * (1 - root.t)
             readonly property bool onTop: Theme.state.barAt === "top"
-            x: onTop ? (parent.width - width) / 2 : off
+            readonly property bool onRight: Theme.state.barAt === "right"
+            x: onTop ? (parent.width - width) / 2 : onRight ? parent.width - width - off : off
             y: onTop ? off : (parent.height - height) / 2
             width: 440
             height: col.height + 52
             opacity: root.t
             radius: Theme.corner(36)
-            color: Theme.s1
-            border { width: 1; color: Theme.s2 }
+            color: calGlass.ready ? "transparent" : Theme.surf("panels", false)
+            border { width: calGlass.ready ? 0 : 1; color: Theme.rim("panels") }
+            Glass {
+                wall: calGlass
+                part: "panels"
+                rad: panel.radius
+                rx: panel.x
+                ry: panel.y
+                sw: stage.width
+                sh: stage.height
+            }
             focus: true
             Keys.onPressed: e => {
                 if (e.key === Qt.Key_Escape) root.close();
@@ -118,7 +142,7 @@ PanelWindow {
                             required property int index
                             readonly property var d: new Date(root.month.getFullYear(), root.month.getMonth(), index - root.lead + 1)
                             readonly property bool own: d.getMonth() === root.month.getMonth()
-                            readonly property bool today: d.toDateString() === clock.date.toDateString()
+                            readonly property bool today: d.getFullYear() === root.todayY && d.getMonth() === root.todayM && d.getDate() === root.todayD
                             width: col.width / 7
                             height: 46
                             Rectangle { anchors.centerIn: parent; visible: day.today; width: 38; height: 38; radius: 19; color: Theme.fg }
@@ -132,7 +156,7 @@ PanelWindow {
                     }
                 }
 
-                Rectangle { width: parent.width; height: 1; color: Theme.s2 }
+                Rectangle { width: parent.width; height: 1; color: Theme.rim("panels") }
 
                 Row {
                     spacing: 24
@@ -167,7 +191,7 @@ PanelWindow {
                                     width: 44
                                     height: 44
                                     radius: 22
-                                    color: on ? Theme.fg : chipHov.hovered ? Theme.s3 : Theme.s2
+                                    color: on ? Theme.fg : chipHov.hovered ? Theme.s3 : Theme.tile("panels")
                                     Text { anchors.centerIn: parent; text: chip.modelData; font { family: Theme.mono; pixelSize: 13 } color: chip.on ? Theme.ink : Theme.fg }
                                     HoverHandler { id: chipHov; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: Focus.set(chip.modelData) }
@@ -180,7 +204,7 @@ PanelWindow {
                                 width: 146
                                 height: 44
                                 radius: Theme.corner(22)
-                                color: Focus.running ? Theme.s2 : Theme.fg
+                                color: Focus.running ? Theme.tile("panels") : Theme.fg
                                 Row {
                                     anchors.centerIn: parent
                                     spacing: 8
@@ -208,7 +232,7 @@ PanelWindow {
         width: 44
         height: 44
         radius: 22
-        color: Theme.s2
+        color: Theme.tile("panels")
         Icon { anchors.centerIn: parent; text: parent.icon }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: parent.clicked() }

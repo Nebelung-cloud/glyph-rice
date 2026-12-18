@@ -13,7 +13,7 @@ Singleton {
     readonly property string dir: Theme.state.gifDir || Quickshell.env("HOME") + "/Pictures/Gifs"
     FolderListModel {
         id: folder
-        folder: "file://" + root.dir
+        folder: Theme.url(root.dir)
         nameFilters: ["*.gif"]
         caseSensitive: false
         showDirs: false

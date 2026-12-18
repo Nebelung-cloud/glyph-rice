@@ -24,29 +24,59 @@ PanelWindow {
     property string status: ""
     property bool failed: false
 
-    readonly property var view: (listedQuery === query ? notes : [])
-        .map(n => ({ name: n.name, title: n.title, mtime: n.mtime, version: n.version, bucket: bucket(n.mtime) }))
-    readonly property int words: ed.text.trim() ? ed.text.trim().split(/\s+/).length : 0
+    property var reminders: null
+    readonly property bool busy: !!job || !!transition || lister.running || clipboard.running || autosave.running
+
+    readonly property var view: {
+        if (listedQuery !== query || !notes.length) return [];
+        const c = new Date();
+        c.setHours(0, 0, 0, 0);
+        const t0 = c.getTime() / 1000;
+        c.setDate(c.getDate() - 1);
+        const t1 = c.getTime() / 1000;
+        c.setDate(c.getDate() - 6);
+        const t7 = c.getTime() / 1000;
+        c.setDate(c.getDate() - 23);
+        const t30 = c.getTime() / 1000;
+        return notes.map(n => ({
+            name: n.name, title: n.title, mtime: n.mtime, version: n.version,
+            bucket: n.mtime >= t0 ? "today" : n.mtime >= t1 ? "yesterday" : n.mtime >= t7 ? "last week" : n.mtime >= t30 ? "last month" : ">30 days"
+        }));
+    }
+    property int words: 0
+    function countWords() {
+        const s = ed.text.trim();
+        words = s ? s.split(/\s+/).length : 0;
+    }
+    Timer { id: wordsTimer; interval: 250; onTriggered: root.countWords() }
 
     property bool shown: false
     property bool drawer: false
     property bool reminderMenuOpen: false
 
-    NoteReminders { id: reminders; directory: root.dir }
-    readonly property bool reminderPending: reminders.pending(cur)
+    // используем общий NoteReminders из shell.qml (живёт вне LazyLoader), если не передан — локальный fallback
+    NoteReminders { id: localReminders; directory: root.dir; active: !root.reminders && root.visible }
+    readonly property var rem: reminders ?? localReminders
+    readonly property bool reminderPending: rem.pending(cur)
+    Binding { target: root.reminders; property: "active"; value: root.visible; when: !!root.reminders }
     property real t: shown ? 1 : 0
     Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
     property real dt: drawer ? 1 : 0
     Behavior on dt { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
 
-    function open() { shown = true; refresh(); }
+    function open() {
+        shown = true;
+        if (!booted) {
+            if (!job || job.action !== "boot") start("boot", [dir || rem.directory || ""]);
+        } else if (dir) refresh();
+    }
     function close() {
         hide();
         if (!booted || transition) return;
         autosave.stop();
-        advance();
+        advance(true);
     }
-    function hide() { shown = false; drawer = false; reminderMenuOpen = false; input.text = ""; }
+    function hide() { shown = false; drawer = false; reminderMenuOpen = false; input.text = ""; searchTimer.stop(); }
 
     function toggleReminderMenu() {
         if (reminderMenuOpen) {
@@ -66,7 +96,7 @@ PanelWindow {
 
     function setReminder() {
         if (!reminderMinutes.acceptableInput) return;
-        if (!booted || transition || !ed.text.trim()) return;
+        if (!booted || transition || !/\S/.test(ed.text)) return;
         const minutes = Number(reminderMinutes.text);
         closeReminderMenu();
         request("remind", { minutes });
@@ -90,7 +120,7 @@ PanelWindow {
 
     function start(action, args, payload) {
         job = { action, name: args[0] || "", payload, copy: action === "save" && !args[0] && !!cur };
-        io.command = helper(action, action === "directory" ? [] : [dir, ...args]);
+        io.command = helper(action, action === "directory" ? [] : action === "boot" ? args : [dir, ...args]);
         io.stdinEnabled = action === "save";
         io.running = true;
     }
@@ -104,7 +134,7 @@ PanelWindow {
     }
 
     // Смена заметки ждёт завершения записи. При ошибке редактор сохраняет исходный буфер.
-    function advance() {
+    function advance(allowEmptyTrash = true) {
         if (job || !booted) return;
         const next = transition;
         if (next?.action === "trash" && next.note.name === cur) {
@@ -112,11 +142,11 @@ PanelWindow {
             return;
         }
         if (ed.text !== savedText) {
-            if (ed.text.trim()) {
+            if (/\S/.test(ed.text)) {
                 start("save", [cur, version], ed.text);
                 return;
             }
-            if (cur) {
+            if (allowEmptyTrash && cur) {
                 start("trash", [cur, version]);
                 return;
             }
@@ -124,11 +154,11 @@ PanelWindow {
         if (!next) return;
         if (next.action === "remind") {
             transition = null;
-            reminders.schedule(cur, next.note.minutes);
+            rem.schedule(cur, next.note.minutes);
             notice("reminder set", false);
             return;
         }
-        if (next.action === "read" && next.note.name !== cur) {
+        if (next.action === "read" && (next.note.name !== cur || next.note.version !== version)) {
             start("read", [next.note.name]);
             return;
         }
@@ -154,6 +184,7 @@ PanelWindow {
         ed.cursorPosition = 0;
         flick.contentY = 0;
         replacingText = false;
+        countWords();
     }
 
     function leaveHistory() {
@@ -171,20 +202,31 @@ PanelWindow {
             catch (_) { code = 1; }
         }
         if (code !== 0) {
+            const implicitTrash = completed.action === "trash" && completed.name === cur && !/\S/.test(ed.text) && transition?.action !== "trash";
             transition = null;
             autosave.stop();
-            if (completed.action === "directory") notice("notes folder unavailable", true);
-            else if (code === 3 && ed.text !== savedText && ed.text.trim())
+            if (implicitTrash && (code === 3 || code === 4)) setEditor(cur, version, savedText);
+            if (completed.action === "directory" || completed.action === "boot") notice("notes folder unavailable", true);
+            else if (code === 3 && ed.text !== savedText && /\S/.test(ed.text))
                 notice("file changed · ctrl+shift+s to save a copy", true);
             else if (code === 3) notice("file changed on disk", true);
-            else if (code === 4) notice("trash requires gio", true);
+            else if (code === 4) notice("trash requires gio or trash-put", true);
             else notice(completed.action + " failed", true);
             return;
         }
         switch (completed.action) {
+        case "boot":
+            dir = data.dir || "";
+            if (dir && rem.directory !== dir) rem.directory = dir;
+            notes = data.notes || [];
+            listedQuery = "";
+            booted = true;
+            if (data.latest) setEditor(data.latest.name, data.latest.version, data.latest.text);
+            return;
         case "directory":
             dir = data;
-            refresh();
+            if (dir && rem.directory !== dir) rem.directory = dir;
+            if (shown) refresh();
             return;
         case "read":
             setEditor(completed.name, data.version, data.text);
@@ -196,14 +238,22 @@ PanelWindow {
             version = data.version;
             savedText = completed.payload;
             notice(completed.copy ? "saved a copy" : "saved", false);
-            refresh();
+            // обновляем запись локально без второго запуска python3 notes.py list (перечитываем диск только при открытой истории)
+            if (query === "") {
+                const title = (completed.payload.split("\n").find(l => /\S/.test(l)) ?? "").trim().slice(0, 90);
+                const entry = { name: data.name, title, mtime: Date.now() / 1000, version: data.version };
+                notes = [entry].concat(notes.filter(n => n.name !== data.name));
+                listedQuery = "";
+            }
+            if (drawer) refresh();
             break;
         case "trash":
-            reminders.cancel(completed.name);
+            rem.cancel(completed.name);
+            notes = notes.filter(n => n.name !== completed.name);
             if (cur === completed.name) setEditor("", "", "");
             if (transition?.action === "trash" && transition.note.name === completed.name) transition = null;
             notice("moved to trash", false);
-            refresh();
+            if (drawer) refresh();
             break;
         case "copy":
             transition = null;
@@ -214,7 +264,7 @@ PanelWindow {
     }
 
     function saveCopy() {
-        if (!booted || job || transition || !ed.text.trim()) return;
+        if (!booted || job || transition || !/\S/.test(ed.text)) return;
         autosave.stop();
         start("save", ["", ""], ed.text);
     }
@@ -254,10 +304,19 @@ PanelWindow {
                 listedQuery = query;
             } catch (_) { code = 1; }
         }
-        if (code !== 0) notice("notes list unavailable", true);
+        if (code !== 0) {
+            if (lister.query === query) {
+                notes = [];
+                listedQuery = query;
+            }
+            notice("notes list unavailable", true);
+        }
         if (!booted && lister.query === query) {
             booted = true;
             if (code === 0 && notes.length && query === "") load(notes[0]);
+        } else if (code === 0 && lister.query === query && shown && cur && ed.text === savedText && !job && !transition) {
+            const current = notes.find(n => n.name === cur);
+            if (current && current.version !== version) load(current);
         }
         if (refreshPending || lister.query !== query) Qt.callLater(refresh);
     }
@@ -285,6 +344,7 @@ PanelWindow {
     onDrawerChanged: {
         if (!drawer) return;
         reminderMenuOpen = false;
+        refresh();
         if (query === "") sel = Math.max(0, view.findIndex(n => n.name === cur));
         rows.positionViewAtIndex(sel, ListView.Contain);
     }
@@ -320,7 +380,7 @@ PanelWindow {
     }
 
     Timer { id: searchTimer; interval: 150; onTriggered: root.refresh() }
-    Timer { id: autosave; interval: 600; onTriggered: root.advance() }
+    Timer { id: autosave; interval: 1500; onTriggered: root.advance(false) }
     Timer { id: statusTimer; interval: 1600; onTriggered: root.status = "" }
 
     visible: t > 0
@@ -332,13 +392,20 @@ PanelWindow {
     WlrLayershell.namespace: "glyph-note"
 
     onShownChanged: if (shown) ed.forceActiveFocus()
-    Component.onCompleted: start("directory", [])
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.scrim
+        color: Theme.isGlass("panels") ? Theme.fade(Theme.bg, 0.42) : Theme.scrim
         opacity: root.t
         MouseArea { anchors.fill: parent; onClicked: root.close() }
+    }
+
+    GlassWall {
+        id: panelGlass
+        active: Theme.isGlass("panels") && root.visible
+        screenName: root.screen?.name ?? ""
+        screenW: stage.width
+        screenH: stage.height
     }
 
     component Chip: Rectangle {
@@ -368,9 +435,10 @@ PanelWindow {
             height: Math.min(stage.height - 280, 684)
             opacity: root.t
             radius: Theme.corner(44)
-            color: Theme.s1
-            border { width: 1; color: Theme.s2 }
+            color: panelGlass.ready ? "transparent" : Theme.surf("panels", false)
+            border { width: panelGlass.ready ? 0 : 1; color: Theme.rim("panels") }
             clip: true
+            Glass { wall: panelGlass; part: "panels"; rad: card.radius; rx: card.x; ry: card.y; sw: stage.width; sh: stage.height }
 
             MouseArea { anchors.fill: parent }
 
@@ -382,7 +450,7 @@ PanelWindow {
                 width: parent.width - 60
                 height: 62
                 radius: 31
-                color: Theme.s2
+                color: Theme.tile("panels")
 
                 Icon { id: lens; x: 22; anchors.verticalCenter: parent.verticalCenter; text: "\u{F0349}"; color: Theme.grey; font.pixelSize: 20 }
 
@@ -462,8 +530,8 @@ PanelWindow {
                     anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                     spacing: 6
                     Chip {
-                        label: root.reminderPending ? reminders.remaining(root.cur) : "remind"
-                        enabled: root.booted && !root.transition && (root.reminderPending || !!ed.text.trim())
+                        label: root.reminderPending ? root.rem.remaining(root.cur) : "remind"
+                        enabled: root.booted && !root.transition && (root.reminderPending || /\S/.test(ed.text))
                         onTapped: root.toggleReminderMenu()
                     }
                     Chip { label: "+ new"; onTapped: root.fresh() }
@@ -520,7 +588,7 @@ PanelWindow {
                         root.drawer = false;
                         root.reminderMenuOpen = false;
                     }
-                    onCursorPositionChanged: flick.ensureVisible()
+                    onCursorPositionChanged: Qt.callLater(flick.ensureVisible)
                     Keys.onPressed: e => {
                         const ctrl = (e.modifiers & Qt.ControlModifier) !== 0;
                         if (e.key === Qt.Key_Escape) {
@@ -539,8 +607,10 @@ PanelWindow {
                         e.accepted = true;
                     }
                     onTextChanged: {
-                        if (!root.replacingText) autosave.restart();
-                        flick.ensureVisible();
+                        if (!root.replacingText) {
+                            autosave.restart();
+                            wordsTimer.restart();
+                        }
                     }
                 }
             }
@@ -566,12 +636,14 @@ PanelWindow {
             // история: выкатывается из-под правого края, карточка её подрезает
             Rectangle {
                 id: sheet
+                visible: root.dt > 0
                 width: 360
                 y: 110
                 height: parent.height - 110 - 18
                 x: parent.width - 18 - width + (width + 30) * (1 - root.dt)
                 radius: Theme.corner(40)
-                color: Theme.s2
+                color: Theme.isGlass("panels") ? Theme.fade(Theme.s2, 0.86) : Theme.s2
+                border { width: Theme.isGlass("panels") ? 1 : 0; color: Theme.rim("panels") }
                 z: 3
 
                 Lb { id: hlab; x: 28; y: 24; text: "notes" }
@@ -652,7 +724,7 @@ PanelWindow {
                         font { family: Theme.ui; pixelSize: 16; weight: Font.Medium }
                         color: row.on ? Theme.ink : Theme.fg
                     }
-                    Lb { text: root.when(row.modelData.mtime) + (reminders.pending(row.modelData.name) ? " · reminder" : ""); px: 10; color: row.on ? Theme.ink : Theme.grey; opacity: row.on ? 0.6 : 1 }
+                    Lb { text: root.when(row.modelData.mtime) + (root.rem.pending(row.modelData.name) ? " · reminder" : ""); px: 10; color: row.on ? Theme.ink : Theme.grey; opacity: row.on ? 0.6 : 1 }
                 }
 
                 Row {
@@ -664,7 +736,7 @@ PanelWindow {
                         height: 30
                         radius: 15
                         visible: hov.hovered
-                        color: copyHover.hovered ? Theme.fg : row.on ? "transparent" : Theme.s1
+                        color: copyHover.hovered ? (row.on ? Theme.fade(Theme.ink, 0.16) : Theme.fg) : row.on ? "transparent" : Theme.s1
                         Icon {
                             anchors.centerIn: parent
                             text: "\u{F0C5}"
@@ -679,7 +751,7 @@ PanelWindow {
                         height: 30
                         radius: 15
                         visible: hov.hovered
-                        color: deleteHover.hovered ? Theme.fg : row.on ? "transparent" : Theme.s1
+                        color: deleteHover.hovered ? (row.on ? Theme.fade(Theme.ink, 0.16) : Theme.fg) : row.on ? "transparent" : Theme.s1
                         Text {
                             anchors.centerIn: parent
                             text: "×"
@@ -721,8 +793,8 @@ PanelWindow {
                 Rectangle {
                     anchors.fill: parent
                     radius: Theme.corner(24)
-                    color: Theme.s2
-                    border { width: 1; color: Theme.s3 }
+                    color: Theme.isGlass("panels") ? Theme.fade(Theme.s2, 0.90) : Theme.s2
+                    border { width: 1; color: Theme.isGlass("panels") ? Theme.rim("panels") : Theme.s3 }
                     MouseArea { anchors.fill: parent }
                 }
 
@@ -757,14 +829,14 @@ PanelWindow {
 
                     Lb {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.reminderPending ? reminders.remaining(root.cur) + " left" : "minutes"
+                        text: root.reminderPending ? root.rem.remaining(root.cur) + " left" : "minutes"
                     }
                     Chip {
                         label: root.reminderPending ? "cancel" : "set"
                         enabled: root.reminderPending || reminderMinutes.acceptableInput
                         onTapped: {
                             if (root.reminderPending) {
-                                reminders.cancel(root.cur);
+                                root.rem.cancel(root.cur);
                                 root.closeReminderMenu();
                             } else root.setReminder();
                         }

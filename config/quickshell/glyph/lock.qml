@@ -44,15 +44,30 @@ ShellRoot {
     Timer { id: unlockT; interval: 470; onTriggered: lock.locked = false }
 
     property string layout: "en"
-    function short(name) { return name.slice(0, 2).toLowerCase(); }
+    property string mainKbdName: ""
+    function abbr(name) { return name.slice(0, 2).toLowerCase(); }
     Process {
         running: true
-        command: ["sh", "-c", "hyprctl devices -j | jq -r '.keyboards[] | select(.main) | .active_keymap'"]
-        stdout: StdioCollector { onStreamFinished: if (text.trim()) shell.layout = shell.short(text.trim()) }
+        command: ["hyprctl", "devices", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let keys;
+                try { keys = JSON.parse(text).keyboards; } catch (e) { return; }
+                const main = keys?.find(k => k.main) ?? keys?.[0];
+                if (!main) return;
+                shell.mainKbdName = main.name ?? "";
+                if (main.active_keymap) shell.layout = shell.abbr(main.active_keymap);
+            }
+        }
     }
     Connections {
         target: Hyprland
-        function onRawEvent(e) { if (e.name === "activelayout") shell.layout = shell.short(e.data.split(",").pop()); }
+        function onRawEvent(e) {
+            if (e.name !== "activelayout") return;
+            const comma = e.data.indexOf(",");
+            const dev = comma >= 0 ? e.data.slice(0, comma) : "";
+            if (!shell.mainKbdName || dev === shell.mainKbdName) shell.layout = shell.abbr(e.data.slice(comma + 1));
+        }
     }
 
     WlSessionLock {

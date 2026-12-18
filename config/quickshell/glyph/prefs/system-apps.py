@@ -1,9 +1,12 @@
 """Read and change the desktop's MIME defaults through GIO."""
 
 import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
 import sys
-
-import gi
 
 from gi.repository import Gio, GLib
 
@@ -79,12 +82,84 @@ def set_default(role, app_id):
     return ""
 
 
-def launch(role):
-    app = Gio.AppInfo.get_default_for_type(TYPES[role][0], False)
+def terminal_command():
+    state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
+    choice = Path(state) / "rice" / "glyph-apps" / "terminal"
+    try:
+        term_id = choice.read_text(encoding="utf-8").splitlines()[0].strip()
+    except (OSError, IndexError):
+        term_id = ""
+    if term_id and term_id != "/system":
+        info = Gio.DesktopAppInfo.new(term_id if term_id.endswith(".desktop") else term_id + ".desktop")
+        if info:
+            exe = info.get_executable()
+            if exe:
+                return [exe, "-e"]
+    if shutil.which("xdg-terminal-exec"):
+        return ["xdg-terminal-exec"]
+    for candidate in (os.environ.get("TERMINAL"), "kitty", "alacritty", "foot", "wezterm", "ghostty", "xterm"):
+        if candidate and shutil.which(candidate):
+            return [candidate, "-e"]
+    return None
+
+
+def launch_in_terminal(app, files):
+    term = terminal_command()
+    cmdline = app.get_commandline()
+    if not term or not cmdline:
+        return False
+    paths = [f.get_path() or f.get_uri() for f in files]
+    argv = []
+    used_files = False
+    for token in shlex.split(cmdline):
+        if token in ("%f", "%u"):
+            used_files = True
+            if paths:
+                argv.append(paths[0])
+        elif token in ("%F", "%U"):
+            used_files = True
+            argv.extend(paths)
+        elif token == "%c":
+            argv.append(app.get_display_name())
+        elif token == "%k":
+            filename = app.get_filename()
+            if filename:
+                argv.append(filename)
+        elif token in ("%i", "%d", "%D", "%n", "%N", "%v", "%m"):
+            continue
+        else:
+            argv.append(token.replace("%%", "%"))
+    if paths and not used_files:
+        argv.extend(paths)
+    if not argv:
+        return False
+    cwd = app.get_string("Path") or None
+    subprocess.Popen(term + argv, cwd=cwd, start_new_session=True)
+    return True
+
+
+def launch_app_info(app, files=None):
     if app is None:
         return 1
-    files = [Gio.File.new_for_path(GLib.get_home_dir())] if role == "files" else []
+    files = files or []
+    if isinstance(app, Gio.DesktopAppInfo) and app.get_boolean("Terminal"):
+        try:
+            if launch_in_terminal(app, files):
+                return 0
+        except (OSError, ValueError) as error:
+            print(error, file=sys.stderr)
     return 0 if app.launch(files, None) else 1
+
+
+def launch(role):
+    app = Gio.AppInfo.get_default_for_type(TYPES[role][0], False)
+    files = [Gio.File.new_for_path(GLib.get_home_dir())] if role == "files" else []
+    return launch_app_info(app, files)
+
+
+def launch_id(app_id):
+    desktop_id = app_id if app_id.endswith(".desktop") else app_id + ".desktop"
+    return launch_app_info(Gio.DesktopAppInfo.new(desktop_id))
 
 
 def main(args):
@@ -92,6 +167,12 @@ def main(args):
         try:
             return launch(args[1])
         except (KeyError, GLib.Error) as error:
+            print(error, file=sys.stderr)
+            return 1
+    if args[:1] == ["launch-id"] and len(args) == 2:
+        try:
+            return launch_id(args[1])
+        except GLib.Error as error:
             print(error, file=sys.stderr)
             return 1
 

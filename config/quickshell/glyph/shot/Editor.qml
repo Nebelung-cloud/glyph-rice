@@ -26,6 +26,8 @@ Scope {
     readonly property real dpr: scr?.devicePixelRatio ?? 1
     readonly property real w: sizes[size] * dpr
 
+    readonly property bool visible: win.visible
+
     function open(path, screen) {
         shot = path;
         scr = screen;
@@ -64,6 +66,13 @@ Scope {
 
         screen: root.scr
         visible: t > 0
+        onVisibleChanged: {
+            if (!visible) {
+                root.shot = "";
+                root.marks = [];
+                root.live = null;
+            }
+        }
         anchors { left: true; right: true; top: true; bottom: true }
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
@@ -110,19 +119,22 @@ Scope {
 
                     Image {
                         id: img
-                        source: root.shot ? "file://" + root.shot : ""
+                        source: win.visible && root.shot ? "file://" + root.shot : ""
                         cache: false // после сохранения тот же путь — перечитать
                         smooth: true
                         mipmap: true
                     }
                     Repeater {
-                        // живая метка — последней; её делегат пересоздаётся на каждый шаг мыши, остальные — только при фиксации
-                        model: root.marks
-                        Mark { required property var modelData; m: modelData; src: img }
+                        // по числу: при добавлении новой метки существующие делегаты/FBO не пересоздаются
+                        model: root.marks.length
+                        Mark { required property int index; m: root.marks[index]; src: img }
                     }
-                    Repeater {
-                        model: root.live ? [root.live] : []
-                        Mark { required property var modelData; m: modelData; src: img }
+                    // постоянная живая метка вместо Repeater([live]): не уничтожает Shape/FBO на каждый шаг мыши
+                    Mark {
+                        visible: !!root.live
+                        m: root.live
+                        src: img
+                        liveDrag: true
                     }
 
                     TextInput {
@@ -154,9 +166,15 @@ Scope {
                         onPositionChanged: e => {
                             const l = root.live;
                             if (!l) return;
-                            // ponytail: штрих копируется на каждый шаг — O(n²), хватает на штрихи в тысячи точек
-                            if (l.k === "pen") root.live = Object.assign({}, l, { pts: l.pts.concat([Qt.point(e.x, e.y)]) });
-                            else root.live = Object.assign({}, l, { x2: e.x, y2: e.y });
+                            if (l.k === "pen") {
+                                // децимация по дистанции ≥ 2*dpr: плавный штрих без сотен лишних вершин
+                                const last = l.pts[l.pts.length - 1];
+                                const minStep = 2 * root.dpr;
+                                if ((e.x - last.x) * (e.x - last.x) + (e.y - last.y) * (e.y - last.y) < minStep * minStep) return;
+                                root.live = Object.assign({}, l, { pts: l.pts.concat([Qt.point(e.x, e.y)]) });
+                            } else {
+                                root.live = Object.assign({}, l, { x2: e.x, y2: e.y });
+                            }
                         }
                         onReleased: {
                             const l = root.live;
@@ -289,13 +307,17 @@ Scope {
         id: mk
         property var m
         property Item src // снимок для blur: id файла внутрь inline-компонента не видны
-        readonly property real x0: Math.min(m.x1, m.x2)
-        readonly property real y0: Math.min(m.y1, m.y2)
-        readonly property real w0: Math.abs(m.x2 - m.x1)
-        readonly property real h0: Math.abs(m.y2 - m.y1)
+        property bool liveDrag: false
+        readonly property string kind: m?.k ?? ""
+        readonly property real x0: m ? Math.min(m.x1 ?? 0, m.x2 ?? 0) : 0
+        readonly property real y0: m ? Math.min(m.y1 ?? 0, m.y2 ?? 0) : 0
+        readonly property real w0: m ? Math.abs((m.x2 ?? 0) - (m.x1 ?? 0)) : 0
+        readonly property real h0: m ? Math.abs((m.y2 ?? 0) - (m.y1 ?? 0)) : 0
 
+        // привязка к kind (строке), а не к m: обновление координат при движении мыши не пересоздаёт Loader/Shape/FBO
         Loader {
-            sourceComponent: ({ pen: pen, arrow: arrow, rect: rectC, blur: blur, text: word })[mk.m.k]
+            active: mk.kind !== ""
+            sourceComponent: ({ pen: pen, arrow: arrow, rect: rectC, blur: blur, text: word })[mk.kind] ?? null
         }
 
         Component {
@@ -303,12 +325,12 @@ Scope {
             Shape {
                 preferredRendererType: Shape.CurveRenderer
                 ShapePath {
-                    strokeColor: mk.m.c
-                    strokeWidth: mk.m.w
+                    strokeColor: mk.m?.c ?? "transparent"
+                    strokeWidth: mk.m?.w ?? 1
                     fillColor: "transparent"
                     capStyle: ShapePath.RoundCap
                     joinStyle: ShapePath.RoundJoin
-                    PathPolyline { path: mk.m.pts }
+                    PathPolyline { path: mk.m?.pts ?? [] }
                 }
             }
         }
@@ -316,26 +338,29 @@ Scope {
             id: arrow
             Shape {
                 id: ar
-                // наконечник — треугольник длиной 4 толщины, древко до его основания
-                readonly property real a: Math.atan2(mk.m.y2 - mk.m.y1, mk.m.x2 - mk.m.x1)
-                readonly property real hl: mk.m.w * 4
-                readonly property point base: Qt.point(mk.m.x2 - Math.cos(a) * hl * 0.8, mk.m.y2 - Math.sin(a) * hl * 0.8)
+                readonly property real x1: mk.m?.x1 ?? 0
+                readonly property real y1: mk.m?.y1 ?? 0
+                readonly property real x2: mk.m?.x2 ?? 0
+                readonly property real y2: mk.m?.y2 ?? 0
+                readonly property real a: Math.atan2(y2 - y1, x2 - x1)
+                readonly property real hl: (mk.m?.w ?? 1) * 4
+                readonly property point base: Qt.point(x2 - Math.cos(a) * hl * 0.8, y2 - Math.sin(a) * hl * 0.8)
                 preferredRendererType: Shape.CurveRenderer
                 ShapePath {
-                    strokeColor: mk.m.c
-                    strokeWidth: mk.m.w
+                    strokeColor: mk.m?.c ?? "transparent"
+                    strokeWidth: mk.m?.w ?? 1
                     fillColor: "transparent"
                     capStyle: ShapePath.RoundCap
-                    PathPolyline { path: [Qt.point(mk.m.x1, mk.m.y1), ar.base] }
+                    PathPolyline { path: [Qt.point(ar.x1, ar.y1), ar.base] }
                 }
                 ShapePath {
                     strokeColor: "transparent"
-                    fillColor: mk.m.c
+                    fillColor: mk.m?.c ?? "transparent"
                     PathPolyline {
-                        path: [Qt.point(mk.m.x2, mk.m.y2),
-                               Qt.point(mk.m.x2 - Math.cos(ar.a - 0.45) * ar.hl, mk.m.y2 - Math.sin(ar.a - 0.45) * ar.hl),
-                               Qt.point(mk.m.x2 - Math.cos(ar.a + 0.45) * ar.hl, mk.m.y2 - Math.sin(ar.a + 0.45) * ar.hl),
-                               Qt.point(mk.m.x2, mk.m.y2)]
+                        path: [Qt.point(ar.x2, ar.y2),
+                               Qt.point(ar.x2 - Math.cos(ar.a - 0.45) * ar.hl, ar.y2 - Math.sin(ar.a - 0.45) * ar.hl),
+                               Qt.point(ar.x2 - Math.cos(ar.a + 0.45) * ar.hl, ar.y2 - Math.sin(ar.a + 0.45) * ar.hl),
+                               Qt.point(ar.x2, ar.y2)]
                     }
                 }
             }
@@ -343,39 +368,46 @@ Scope {
         Component {
             id: rectC
             Rectangle {
-                x: mk.x0 - mk.m.w / 2
-                y: mk.y0 - mk.m.w / 2
-                width: mk.w0 + mk.m.w
-                height: mk.h0 + mk.m.w
+                readonly property real sw: mk.m?.w ?? 1
+                x: mk.x0 - sw / 2
+                y: mk.y0 - sw / 2
+                width: mk.w0 + sw
+                height: mk.h0 + sw
                 color: "transparent"
-                border { width: mk.m.w; color: mk.m.c }
+                border { width: sw; color: mk.m?.c ?? "transparent" }
             }
         }
-        // blur: кусок снимка крупными пикселями — пароли, лица, адреса
+        // blur: кусок статичного снимка крупными пикселями — live: false + scheduleUpdate при изменении рамки
         Component {
             id: blur
             ShaderEffectSource {
-                readonly property real px: mk.m.w * 3
+                id: blurSrc
+                readonly property real px: (mk.m?.w ?? 3) * 3
+                visible: mk.w0 >= 1 && mk.h0 >= 1
                 x: mk.x0
                 y: mk.y0
                 width: mk.w0
                 height: mk.h0
-                sourceItem: mk.src
-                sourceRect: Qt.rect(mk.x0, mk.y0, mk.w0, mk.h0)
+                live: false
+                sourceItem: visible ? mk.src : null
+                sourceRect: Qt.rect(mk.x0, mk.y0, Math.max(1, mk.w0), Math.max(1, mk.h0))
                 textureSize: Qt.size(Math.max(1, Math.ceil(mk.w0 / px)), Math.max(1, Math.ceil(mk.h0 / px)))
                 smooth: false
+                Component.onCompleted: if (visible) scheduleUpdate()
+                onSourceRectChanged: if (visible) scheduleUpdate()
+                onTextureSizeChanged: if (visible) scheduleUpdate()
             }
         }
         Component {
             id: word
             Text {
-                x: mk.m.x
-                y: mk.m.y
-                text: mk.m.t
-                font { family: Theme.ui; pixelSize: mk.m.s; weight: Font.DemiBold }
-                color: mk.m.c
+                x: mk.m?.x ?? 0
+                y: mk.m?.y ?? 0
+                text: mk.m?.t ?? ""
+                font { family: Theme.ui; pixelSize: mk.m?.s ?? 24; weight: Font.DemiBold }
+                color: mk.m?.c ?? "#FFFFFF"
                 style: Text.Outline
-                styleColor: Qt.colorEqual(mk.m.c, "#000000") ? "#FFFFFF" : "#000000"
+                styleColor: mk.m && Qt.colorEqual(mk.m.c, "#000000") ? "#FFFFFF" : "#000000"
             }
         }
     }

@@ -39,16 +39,29 @@ Scope {
     property rect shotRect
     property bool shotRec: false
 
+    // для LazyPanel в shell.qml: держим Shot живым пока идёт захват, виден прицел, вспышка/карточка или редактор
+    property bool firing: false
+    readonly property bool visible: aim.visible || fired.visible || !!editorLoader.item?.visible || freeze.running || take.running || firing
+
+    function clearFrozen() {
+        if (aim.visible || take.running || firing || !frozen) return;
+        const old = frozen;
+        picker.unloadImage("file://" + old);
+        frozen = "";
+        Quickshell.execDetached(["rm", "-f", old]);
+    }
+
     function open() {
         if (aim.visible) return;
         const mon = Hyprland.focusedMonitor;
         scr = Quickshell.screens.find(s => s.name === mon?.name) ?? Quickshell.screens[0];
         Hyprland.refreshToplevels();
-        picker.unloadImage(frozenImg.source); // холст держит кадр в памяти, пока не выгрузим
+        if (frozen) picker.unloadImage("file://" + frozen); // холст держит кадр в памяти, пока не выгрузим
         freeze.next = `${run}/glyph-frozen-${Date.now()}.ppm`; // ponytail: ppm без сжатия — grim 90 мс против 450 у png
         freeze.exec(["sh", "-c", 'rm -f "$3"/glyph-frozen-*; grim -t ppm -o "$1" "$2" && echo ok', "sh", scr.name, freeze.next, run]);
     }
     function close() { aim.shown = false; }
+    function toggle() { aim.visible ? close() : open(); }
 
     function fire() {
         const r = sel.width > 2 && sel.height > 2 ? sel : Qt.rect(0, 0, stage.width, stage.height);
@@ -59,23 +72,40 @@ Scope {
         shotRec = mode === 3;
         shotWhat = `${modes[mode]} · ${Qt.formatTime(new Date(), "hh:mm")}`;
         shotDims = `${w}×${h}`;
-        // оверлей гаснет сразу, без анимации: запись и снимок с таймером идут с живого экрана
+        const src = frozen;
+        // оверлей гаснет сразу, без анимации; firing держит замёрзший кадр до запуска take.exec
+        firing = true;
         aim.snap = true;
         aim.shown = false;
         if (shotRec) {
             const g = full ? `-w ${scr.name}` : `-w region -region ${w}x${h}+${x}+${y}`;
-            Quickshell.execDetached(["sh", "-c", `sleep ${delays[delay]}; notify-send -a "shot · rec" "Recording." "ctrl+alt+r — stop"; `
-                + `gpu-screen-recorder ${g} ${Sys.recArgs()} -o "$(xdg-user-dir VIDEOS)/rec-$(date +%F_%H-%M-%S).mp4"`]);
+            const m = Sys.recMarker;
+            Quickshell.execDetached(["sh", "-c", `command -v gpu-screen-recorder >/dev/null || { notify-send -a "shot · rec" "Recording unavailable" "gpu-screen-recorder not installed"; exit 1; }; `
+                + `sleep ${delays[delay]}; d="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$d"; `
+                + `notify-send -a "shot · rec" "Recording." "ctrl+alt+r — stop"; `
+                + `gpu-screen-recorder ${g} ${Sys.recArgs()} -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & : > "${m}"; wait; : > "${m}"`]);
+            firing = false;
+            clearFrozen();
             return fx.restart();
         }
-        // без таймера режем замёрзший кадр — что видел, то и снял; с таймером снимаем живой экран
-        // vips, в отличие от magick, падает на рамке за краем кадра на пиксель — дробный масштаб, поэтому зажимаем
+        // без таймера режем замёрзший кадр (vips → magick → grim fallback); с таймером снимаем живой экран
         const cx = Math.round(r.x * k), cy = Math.round(r.y * k);
-        const crop = `${cx} ${cy} ${Math.min(Math.round(r.width * k), frozenImg.sourceSize.width - cx)} ${Math.min(Math.round(r.height * k), frozenImg.sourceSize.height - cy)}`;
-        take.exec(["sh", "-c", `d="$(xdg-user-dir PICTURES)/shots"; mkdir -p "$d"; f="$d/shot-$(date +%F_%H-%M-%S).png"
-            if [ "$1" = 0 ]; then vips crop "$4" "$f[compression=1]" $2 2>/dev/null; else sleep "$1"; grim -g "$3" "$f"; fi \
-                && wl-copy -t image/png < "$f" && printf '%s' "$f"`,
-            "sh", String(delays[delay]), crop, `${x},${y} ${w}x${h}`, frozen]);
+        const cw = Math.max(1, Math.min(Math.round(r.width * k), frozenImg.sourceSize.width - cx));
+        const ch = Math.max(1, Math.min(Math.round(r.height * k), frozenImg.sourceSize.height - cy));
+        const crop = `${cx} ${cy} ${cw} ${ch}`;
+        const mcrop = `${cw}x${ch}+${cx}+${cy}`;
+        take.exec(["sh", "-c", `d="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/shots"; mkdir -p "$d"; f="$d/shot-$(date +%F_%H-%M-%S).png"
+            if [ "$1" = 0 ]; then
+                if command -v vips >/dev/null; then vips crop "$4" "$f[compression=1]" $2 2>/dev/null
+                elif command -v magick >/dev/null; then magick "$4" -crop "$5" +repage "$f" 2>/dev/null
+                else grim -g "$3" "$f"; fi
+            else
+                sleep "$1"; grim -g "$3" "$f"
+            fi || exit 1
+            command -v wl-copy >/dev/null && wl-copy -t image/png < "$f" || true
+            printf '%s' "$f"`,
+            "sh", String(delays[delay]), crop, `${x},${y} ${w}x${h}`, src, mcrop]);
+        firing = false;
     }
 
     Process {
@@ -108,9 +138,23 @@ Scope {
                 fx.restart();
             }
         }
+        onExited: root.clearFrozen()
     }
 
-    Editor { id: editor }
+    property bool editorActive: false
+    LazyLoader {
+        id: editorLoader
+        active: root.editorActive
+        source: Qt.resolvedUrl("Editor.qml")
+        onItemChanged: if (item && root.shot) item.open(root.shot, root.scr)
+    }
+    Connections {
+        target: editorLoader.item
+        ignoreUnknownSignals: true
+        function onVisibleChanged() {
+            if (editorLoader.item && !editorLoader.item.visible) root.editorActive = false;
+        }
+    }
 
     // ============ прицел ============
     PanelWindow {
@@ -124,6 +168,7 @@ Scope {
 
         screen: root.scr
         visible: t > 0
+        onVisibleChanged: if (!visible) root.clearFrozen()
         anchors { left: true; right: true; top: true; bottom: true }
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
@@ -371,7 +416,7 @@ Scope {
                 height: root.shotRect.height + o * 2
                 color: root.shotRec ? "transparent" : Theme.fade(Theme.fg, 0.12)
                 border { width: 2; color: root.shotRec ? Theme.accent : Theme.fg }
-                layer.enabled: fired.visible && !root.shotRec
+                layer.enabled: !root.shotRec
                 layer.effect: MultiEffect {
                     shadowEnabled: true
                     shadowColor: Theme.glow
@@ -410,7 +455,7 @@ Scope {
                         Rectangle { anchors.fill: parent; color: Theme.s2 }
                         Image {
                             anchors.fill: parent
-                            source: root.shot ? "file://" + root.shot : ""
+                            source: fired.visible && root.shot ? "file://" + root.shot : ""
                             sourceSize: Qt.size(328, 184)
                             fillMode: Image.PreserveAspectCrop
                             cache: false // после правки тот же путь — перечитать
@@ -426,7 +471,14 @@ Scope {
                 }
                 Rectangle { id: thumbMask; width: 328; height: 184; radius: Theme.corner(24); visible: false; layer.enabled: true }
 
-                TapHandler { onTapped: { fx.stop(); fired.visible = false; editor.open(root.shot, root.scr); } }
+                TapHandler {
+                    onTapped: {
+                        fx.stop();
+                        fired.visible = false;
+                        root.editorActive = true;
+                        if (editorLoader.item) editorLoader.item.open(root.shot, root.scr);
+                    }
+                }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
         }

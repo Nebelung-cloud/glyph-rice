@@ -180,7 +180,11 @@ def dispatch(action, path, args):
                 subprocess.run(["gio", "trash", "--", str(path / name)],
                                check=True, stderr=subprocess.DEVNULL)
             except FileNotFoundError as exc:
-                raise TrashUnavailable from exc
+                try:
+                    subprocess.run(["trash-put", "--", str(path / name)],
+                                   check=True, stderr=subprocess.DEVNULL)
+                except FileNotFoundError:
+                    raise TrashUnavailable from exc
             return None
         raise ValueError("Unknown note operation")
 
@@ -189,7 +193,15 @@ def main():
     action, *args = sys.argv[1:]
     try:
         if action == "directory":
-            result = str(documents() / "Notes")
+            result = str((documents() / "Notes").resolve())
+        elif action == "boot":
+            notes_dir = Path(args[0]) if args and args[0] else (documents() / "Notes").resolve()
+            notes = dispatch("list", notes_dir, [""])
+            latest = None
+            if notes:
+                first = dispatch("read", notes_dir, [notes[0]["name"]])
+                latest = {"name": notes[0]["name"], "text": first["text"], "version": first["version"]}
+            result = {"dir": str(notes_dir), "notes": notes, "latest": latest}
         else:
             path, *arguments = args
             result = dispatch(action, Path(path), arguments)

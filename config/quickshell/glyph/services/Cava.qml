@@ -9,14 +9,24 @@ Singleton {
     id: root
 
     property bool active: false
-    property var bars: Array(8).fill(0)
+    property var bars: [0, 0, 0, 0, 0, 0, 0, 0]
+    property string _last: ""
 
     Process {
         running: root.active
-        command: ["cava", "-p", Qt.resolvedUrl("cava.conf").toString().replace("file://", "")]
+        command: ["cava", "-p", Quickshell.shellPath("services/cava.conf")]
         stdout: SplitParser {
-            onRead: line => root.bars = line.split(";").filter(s => s !== "").map(v => v / 100)
+            onRead: line => {
+                if (line === root._last) return;
+                root._last = line;
+                const parts = line.split(";");
+                const out = [];
+                for (let i = 0; i < parts.length; i++) {
+                    if (parts[i] !== "") out.push(+parts[i] * 0.01);
+                }
+                if (out.length) root.bars = out;
+            }
         }
-        onRunningChanged: if (!running) root.bars = Array(8).fill(0)
+        onRunningChanged: if (!running) { root._last = ""; root.bars = [0, 0, 0, 0, 0, 0, 0, 0]; }
     }
 }

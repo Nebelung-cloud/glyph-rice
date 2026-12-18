@@ -18,9 +18,14 @@ layout(binding = 1) uniform sampler2D source;
 void main() {
     vec2 p = qt_TexCoord0 * size;
     vec2 c = (floor(p / pitch) + 0.5) * pitch;
+    if (circ > 0.5) {
+        vec2 dc = c - size * 0.5;
+        float rad = min(size.x, size.y) * 0.5;
+        if (dot(dc, dc) > rad * rad) discard;
+    }
     float r = pitch * 0.3; // как radial-gradient(#000 40%, transparent 44%) в концепте
     float m = 1.0 - smoothstep(r - 0.6, r + 0.6, distance(p, c));
-    if (circ > 0.5 && distance(c, size * 0.5) > min(size.x, size.y) * 0.5) m = 0.0;
+    if (m <= 0.001) discard;
     vec4 t = texture(source, c / size);
     float l = dot(t.rgb, vec3(0.299, 0.587, 0.114)); // монохром: цветные обложки тоже серые
     fragColor = vec4(vec3(l), t.a) * m * qt_Opacity;

@@ -25,6 +25,7 @@ Row {
     property string timezone: ""
     property string sync: ""
     property string systemMessage: ""
+    property bool timedateAvailable: true
     property Item editor: null
     property var options: []
     property string choiceMessage: ""
@@ -34,7 +35,7 @@ Row {
         const query = input.text.trim().toLowerCase().replace(/_/g, " ");
         return options.filter(option => option.label.toLowerCase().replace(/_/g, " ").includes(query));
     }
-    readonly property string placeName: Weather.manualLoc ? Weather.place.label : Weather.envLoc
+    readonly property string placeName: Weather.manualLoc ? (Weather.place?.label || Weather.manualLoc) : Weather.envLoc
         ? `Environment · ${Weather.envLoc}` : Weather.detectedLoc ? `By IP · ${Weather.detectedLoc}` : "By IP"
 
     spacing: 44
@@ -45,9 +46,12 @@ Row {
 
     onActiveChanged: {
         if (active) {
+            timedateAvailable = true;
             refreshSystem();
             Sys.refreshKeyboard();
         } else {
+            catalog.running = false;
+            places.running = false;
             editor = null;
         }
     }
@@ -73,6 +77,8 @@ Row {
     }
 
     function dismiss() {
+        catalog.running = false;
+        places.running = false;
         const row = editor;
         editor = null;
         row?.forceActiveFocus();
@@ -102,13 +108,15 @@ Row {
                 return;
             }
             applySystem.localeChange = editor === localeRow;
+            applySystem.failed = false;
+            applySystem.errorLine = "";
             dismiss();
             applySystem.exec(command);
         }
     }
 
     SystemClock { id: clock; enabled: root.active; precision: SystemClock.Seconds }
-    Timer { interval: 15000; running: root.active; repeat: true; onTriggered: timeStatus.running = true }
+    Timer { interval: 15000; running: root.active && root.timedateAvailable; repeat: true; onTriggered: timeStatus.running = true }
 
     Process {
         id: localeStatus
@@ -121,6 +129,7 @@ Row {
     Process {
         id: timeStatus
         command: ["timedatectl", "show", "-p", "Timezone", "-p", "NTP", "-p", "NTPSynchronized"]
+        onExited: code => { if (code !== 0) root.timedateAvailable = false; }
         stdout: StdioCollector {
             onStreamFinished: {
                 const zone = text.match(/^Timezone=(.+)$/m)?.[1] ?? "";
@@ -136,14 +145,18 @@ Row {
         id: catalog
         environment: ({ LC_ALL: "C", SYSTEMD_COLORS: "0" })
         stdout: StdioCollector {
-            onStreamFinished: root.options = text.trim().split(/\r?\n/).filter(Boolean).map(label => ({ label }))
+            onStreamFinished: {
+                if (root.editor === null || root.editor === weatherRow) return;
+                root.options = text.trim().split(/\r?\n/).filter(Boolean).map(label => ({ label }));
+            }
         }
-        onExited: code => { if (code !== 0) root.choiceMessage = "Could not read the system list"; }
+        onExited: code => { if (code !== 0 && root.editor !== null) root.choiceMessage = "Could not read the system list"; }
     }
     Process {
         id: places
         stdout: StdioCollector {
             onStreamFinished: {
+                if (root.editor !== weatherRow || !text.trim()) return;
                 try {
                     const results = JSON.parse(text).results ?? [];
                     root.options = results.filter(p => Weather.coordinates(p.latitude, p.longitude)).map(p => ({
@@ -157,14 +170,24 @@ Row {
                 if (!root.options.length && !root.choiceMessage) root.choiceMessage = "No cities found";
             }
         }
-        onExited: code => { if (code !== 0) root.choiceMessage = "City search unavailable"; }
+        onExited: code => { if (code !== 0 && root.editor === weatherRow) root.choiceMessage = "City search unavailable"; }
     }
     Process {
         id: applySystem
         property bool localeChange: false
-        stderr: StdioCollector {}
+        property bool failed: false
+        property string errorLine: ""
+        stderr: StdioCollector {
+            id: applyStderr
+            onStreamFinished: {
+                const line = text.trim().split("\n")[0] ?? "";
+                applySystem.errorLine = line;
+                if (applySystem.failed && line) root.systemMessage = line;
+            }
+        }
         onExited: code => {
-            root.systemMessage = code !== 0 ? (stderr.text.trim().split("\n")[0] || "System change failed")
+            failed = code !== 0;
+            root.systemMessage = failed ? (errorLine || "System change failed")
                 : localeChange ? "Sign out and back in to use the new locale" : "Time zone updated";
             root.refreshSystem();
             root.systemChangeFinished();

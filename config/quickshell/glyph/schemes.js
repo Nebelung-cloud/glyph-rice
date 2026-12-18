@@ -72,32 +72,45 @@ const VARIANTS = [
 
 function lin(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
 function gam(v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055; }
+const LCH_CACHE = {};
 // "#rrggbb" → [L, C, h°] oklch
 function lch(x) {
-    const n = parseInt(String(x).slice(1, 7), 16), r = lin((n >> 16 & 255) / 255), g = lin((n >> 8 & 255) / 255), b = lin((n & 255) / 255);
+    const key = String(x);
+    const hit = LCH_CACHE[key];
+    if (hit) return hit;
+    const n = parseInt(key.slice(1, 7), 16), r = lin((n >> 16 & 255) / 255), g = lin((n >> 8 & 255) / 255), b = lin((n & 255) / 255);
     const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
     const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
     const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
     const A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
-    return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, Math.hypot(A, B), (Math.atan2(B, A) * 180 / Math.PI + 360) % 360];
+    const out = [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, Math.hypot(A, B), (Math.atan2(B, A) * 180 / Math.PI + 360) % 360];
+    if (Object.keys(LCH_CACHE).length < 128) LCH_CACHE[key] = out;
+    return out;
 }
-// oklch → линейный sRGB
-function rgb(L, C, h) {
-    const A = C * Math.cos(h * Math.PI / 180), B = C * Math.sin(h * Math.PI / 180);
-    const l = Math.pow(L + 0.3963377774 * A + 0.2158037573 * B, 3), m = Math.pow(L - 0.1055613458 * A - 0.0638541728 * B, 3);
-    const s = Math.pow(L - 0.0894841775 * A - 1.2914855480 * B, 3);
+function rgbCS(L, C, cosH, sinH) {
+    const A = C * cosH, B = C * sinH;
+    const lp = L + 0.3963377774 * A + 0.2158037573 * B;
+    const mp = L - 0.1055613458 * A - 0.0638541728 * B;
+    const sp = L - 0.0894841775 * A - 1.2914855480 * B;
+    const l = lp * lp * lp, m = mp * mp * mp, s = sp * sp * sp;
     return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
             -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
 }
 // oklch → "#RRGGBB"; не влезло в sRGB — цветность делением пополам, 12 шагов
 function hex(L, C, h) {
-    const ok = c => rgb(L, c, h).every(v => v > -1e-4 && v < 1 + 1e-4);
-    if (!ok(C)) {
+    const rad = h * Math.PI / 180, cosH = Math.cos(rad), sinH = Math.sin(rad);
+    const inGamut = c => {
+        const v = rgbCS(L, c, cosH, sinH);
+        return v[0] > -1e-4 && v[0] < 1 + 1e-4 && v[1] > -1e-4 && v[1] < 1 + 1e-4 && v[2] > -1e-4 && v[2] < 1 + 1e-4;
+    };
+    if (!inGamut(C)) {
         let lo = 0, hi = C;
-        for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; }
+        for (let i = 0; i < 12; i++) { const m = (lo + hi) * 0.5; if (inGamut(m)) lo = m; else hi = m; }
         C = lo;
     }
-    return "#" + rgb(L, C, h).map(v => Math.round(gam(Math.min(1, Math.max(0, v))) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+    const v = rgbCS(L, C, cosH, sinH);
+    const ch = x => Math.round(gam(Math.min(1, Math.max(0, x))) * 255).toString(16).padStart(2, "0");
+    return ("#" + ch(v[0]) + ch(v[1]) + ch(v[2])).toUpperCase();
 }
 
 // палитра из тона src по варианту id; base — { light, c, red, ansi } nothing той же темы

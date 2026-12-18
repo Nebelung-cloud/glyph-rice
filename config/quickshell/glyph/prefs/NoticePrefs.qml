@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import Quickshell
+import Quickshell.Services.UPower
 import qs
 import qs.components
 
@@ -8,13 +9,14 @@ Row {
     id: root
 
     property bool active: false
+    readonly property bool hasBattery: UPower.displayDevice?.isLaptopBattery ?? false
     readonly property var modes: ["all", "quiet", "off"]
     readonly property var searchItems: [
         [capsLock.text, capsLock, "капс индикатор клавиатура"],
         [layout.text, layout, "language раскладка язык"],
         [numLock.text, numLock, "числовая клавиатура"],
-        [charging.text, charging, "power зарядка"],
-        [lowBattery.text, lowBattery, "battery низкий заряд батарея"],
+        hasBattery && [charging.text, charging, "power зарядка"],
+        hasBattery && [lowBattery.text, lowBattery, "battery низкий заряд батарея"],
         [fullscreen.text, fullscreen, "полноэкранный режим"],
         [dnd.text, dnd, "dnd не беспокоить"],
         ["App notifications", search, "per app уведомления приложений"]
@@ -35,6 +37,7 @@ Row {
         Toggle { id: layout; width: parent.width; text: "Keyboard layout"; on: Theme.state.notifyLayout; onFlip: Theme.state.notifyLayout = !on }
         Toggle { id: numLock; width: parent.width; text: "Num Lock"; on: Theme.state.notifyNumLock; onFlip: Theme.state.notifyNumLock = !on }
         Row {
+            visible: root.hasBattery
             width: parent.width
             spacing: 12
             Toggle {
@@ -83,7 +86,11 @@ Row {
                     apps.currentIndex = 0;
                     apps.positionViewAtBeginning();
                 }
-                Keys.onDownPressed: apps.forceActiveFocus()
+                Keys.onUpPressed: event => event.accepted = true
+                Keys.onDownPressed: event => {
+                    if (apps.count) apps.forceActiveFocus();
+                    event.accepted = true;
+                }
                 Text { visible: !search.text; text: "Search apps"; font: search.font; color: Theme.grey }
             }
         }
@@ -111,7 +118,8 @@ Row {
             model: []
             onMatchesChanged: {
                 // Добавление уже видимого приложения в список отправителей не должно сбрасывать прокрутку.
-                if (JSON.stringify(matches) !== JSON.stringify(model)) model = matches;
+                if (matches.length !== model.length || matches.some((a, i) => a.key !== model[i].key || a.name !== model[i].name))
+                    model = matches;
             }
             Keys.onPressed: e => {
                 const app = currentItem?.modelData;
@@ -147,6 +155,8 @@ Row {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 24
                     height: 24
+                    sourceSize: Qt.size(24, 24)
+                    asynchronous: true
                     source: Quickshell.iconPath(row.modelData.icon || "application-x-executable", "application-x-executable")
                 }
                 Text {
