@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
 import qs
+import qs.settings
 
 PanelWindow {
     id: root
@@ -27,15 +28,23 @@ PanelWindow {
         shown = true;
     }
     function close() {
-        const x = frame.x, y = frame.y;
+        const prev = settings?.mirrorPrefs || {};
+        const laidOut = root.width > 0 && root.height > 0 && frame.width > 0;
+        const x = laidOut ? frame.x : prev.x;
+        const y = laidOut ? frame.y : prev.y;
         stopStream();
-        if (settings && shown)
-            settings.mirrorPrefs = { crop, flipped, size, x, y,
+        if (settings && shown) {
+            const next = { crop, flipped, size,
                 camera: selected >= 0 && index >= 0 && !isVirtual(devices.videoInputs[index])
                     ? devices.videoInputs[index].description : "" };
+            if (x !== undefined) next.x = x;
+            if (y !== undefined) next.y = y;
+            settings.mirrorPrefs = next;
+        }
         shown = false;
     }
     function toggle() { shown ? close() : open(); }
+    Component.onDestruction: stopStream()
 
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
@@ -120,8 +129,6 @@ PanelWindow {
     function startStream(format) {
         customFormat = !!format;
         cam.cameraFormat = format || automaticFormat;
-        console.info("Mirror camera:", cam.cameraDevice.description,
-                     format ? format.resolution.width + "x" + format.resolution.height + " up to " + format.maxFrameRate + " fps" : "automatic");
         waiting = true;
         watchdog.restart();
         cam.start();
@@ -154,7 +161,7 @@ PanelWindow {
         width: height * ratio
         x: Math.max(0, Math.min(root.leftEdge, root.width - width))
         y: Math.max(0, Math.min(root.topEdge, root.height - height))
-        radius: 20
+        radius: Theme.corner(20)
         color: Theme.s1
 
         CaptureSession {
@@ -221,11 +228,11 @@ PanelWindow {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 12
             spacing: 6
-            scale: Math.min(1, (frame.width - 8) / width)
+            scale: Math.max(0, Math.min(1, (frame.width - 8) / width))
             opacity: hover.hovered && !drag.pressed ? 1 : 0
             visible: opacity > 0
             enabled: hover.hovered && !drag.pressed
-            Behavior on opacity { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+            Behavior on opacity { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
             ActionChip { label: ["16:10", "Native", "1:1"][root.crop]; onClicked: root.crop = (root.crop + 1) % 3 }
             ActionChip { label: "Flip"; onClicked: root.flipped = !root.flipped }
             ActionChip { label: "×"; danger: true; onClicked: root.close() }
@@ -236,7 +243,7 @@ PanelWindow {
         required property string label
         property bool danger: false
         signal clicked()
-        width: danger ? 34 : 54
+        width: danger ? 34 : 62
         height: 34
         radius: 17
         color: danger ? Theme.red : hit.containsMouse ? Theme.fg : Theme.s2
@@ -248,7 +255,7 @@ PanelWindow {
             text: parent.label
             font.family: Theme.ui
             font.pixelSize: parent.danger ? 21 : 13
-            color: parent.danger ? "white" : hit.containsMouse ? Theme.ink : Theme.fg
+            color: parent.danger ? Theme.on(Theme.red) : hit.containsMouse ? Theme.ink : Theme.fg
         }
         MouseArea {
             id: hit

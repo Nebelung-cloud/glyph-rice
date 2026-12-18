@@ -249,7 +249,7 @@ Singleton {
             property int wallBright: 85    // %, от фона до картинки
             property string gif: ""        // гифка плитки-кота (services/Gifs), путь; пусто — первая в папке
             property string gifDir: ""     // пусто — ~/Pictures/Gifs
-            property var mirrorPrefs: ({})
+            property var mirrorPrefs: ({}) // зеркало веб-камеры (mirror/Mirror)
             property int rounding: 20      // окна hypr
             property int corners: 100      // углы панелей шелла, % от своих; круги остаются кругами (Theme.corner)
             property var glass: ({})       // прозрачность Lucent по элементам: { bar, deck, widgets, term, quick, panels, island }
