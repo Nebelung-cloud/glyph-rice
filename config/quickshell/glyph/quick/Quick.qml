@@ -267,7 +267,7 @@ PanelWindow {
                             Tile { icon: "\u{F001D}"; name: "airplane"; on: Sys.air; onClicked: Sys.toggleAir() }
                             Tile { icon: "\u{F0176}"; name: "caffeine"; on: Sys.caffeine; onClicked: Sys.caffeine = !Sys.caffeine }
                             Tile { icon: on ? "\u{F036C}" : "\u{F036D}"; name: "mic"; on: Sys.micOn; onClicked: Sys.toggleMic() }
-                            Tile { icon: "\u{F044A}"; name: "record"; on: Sys.rec; picked: root.pick === "rec"; onClicked: { if (!Sys.rec) root.close(); Sys.toggleRec(); } onMenu: root.pick = picked ? "" : "rec" }
+                            Tile { icon: "\u{F044A}"; name: "record"; on: Sys.rec; picked: root.pick === "rec"; onClicked: { if (!Sys.rec && Theme.state.recArea) root.close(); Sys.toggleRec(); } onMenu: root.pick = picked ? "" : "rec" }
                             Tile { icon: "\u{F0483}"; name: "vpn"; on: Sys.vpn; onClicked: Sys.toggleVpn() }
                             Tile { icon: "\u{F050E}"; name: "dark"; on: !Theme.light; onClicked: Theme.setLight(!Theme.light) }
                         }
@@ -286,7 +286,7 @@ PanelWindow {
                                 y: 16
                                 width: parent.width
                                 active: recWrap.open || recWrap.height > 0
-                                sourceComponent: Rec { width: recLoader.width; visible: true; onTouched: root.pin(); onStart: { if (!Sys.rec) root.close(); Sys.toggleRec(); } }
+                                sourceComponent: Rec { width: recLoader.width; visible: true; onTouched: root.pin(); onStart: { if (!Sys.rec && Theme.state.recArea) root.close(); Sys.toggleRec(); } }
                             }
                         }
                     }
