@@ -107,12 +107,14 @@ Singleton {
     readonly property var wifiNet: wifiDev?.networks?.values?.find(n => n.connected) ?? null
 
     // ---- запись и авиарежим: без вечного 3с polling в простое.
-    // Запись: опрашиваем pgrep -x только пока rec === true + проверяем при открытии Quick и по маркеру $XDG_RUNTIME_DIR/glyph-rec
-    // (его трогают toggleRec, Shot и бинд functions.lua). Авиарежим: при старте один раз, при открытии Quick и смене радиомодулей ----
+    // Запись: опрашиваем pgrep -f только пока rec === true + проверяем при открытии Quick и по маркеру $XDG_RUNTIME_DIR/glyph-rec
+    // (его трогают toggleRec, Shot и бинд functions.lua). Не pgrep -x: имя gpu-screen-recorder > 15 байт, comm в Linux обрезается.
+    // Авиарежим: при старте один раз, при открытии Quick и смене радиомодулей ----
     property bool rec: false
     readonly property bool night: Rules.store.night
     property bool air: false
     readonly property string recMarker: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/glyph-rec"
+    readonly property string recPattern: "^([^[:space:]]*/)?gpu-screen-recorder([[:space:]]|$)"
     function refreshRec() { if (!recPoll.running) recPoll.running = true; }
     function refreshAir() { if (!airPoll.running) airPoll.running = true; }
     function refreshStatus() { refreshRec(); refreshAir(); }
@@ -126,7 +128,7 @@ Singleton {
     Process {
         id: recPoll
         running: true
-        command: ["pgrep", "-x", "gpu-screen-recorder"]
+        command: ["pgrep", "-f", root.recPattern]
         onExited: code => root.rec = code === 0
     }
     Timer { running: root.rec; repeat: true; interval: 2000; onTriggered: root.refreshRec() }
@@ -152,12 +154,15 @@ Singleton {
     }
     // второй раз — стоп. Область — slurp; отменили выбор — gsr не стартует, rec поправит recPoll
     function toggleRec() {
-        const w = Theme.state.recArea ? `-w region -region "$(slurp -f %wx%h+%x+%y)"` : `-w ${Hyprland.focusedMonitor?.name ?? "screen"}`;
+        const pick = Theme.state.recArea
+            ? `r="$(slurp -f %wx%h+%x+%y)" || exit 0; set -- -w region -region "$r"`
+            : `set -- -w ${Hyprland.focusedMonitor?.name ?? "screen"}`;
         const m = recMarker;
         sh(`d="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$d"; `
-            + `if pkill -INT -x gpu-screen-recorder; then : > "${m}"; exit; fi; `
+            + `if pkill -INT -f '${recPattern}'; then : > "${m}"; exit; fi; `
             + `command -v gpu-screen-recorder >/dev/null || { notify-send -a Glyph "Recording" "gpu-screen-recorder not installed"; exit 1; }; `
-            + `gpu-screen-recorder ${w} ${recArgs()} -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & : > "${m}"; wait; : > "${m}"`);
+            + `${pick}; `
+            + `gpu-screen-recorder "$@" ${recArgs()} -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & : > "${m}"; wait; : > "${m}"`);
         rec = !rec;
         recSyncT.restart();
     }

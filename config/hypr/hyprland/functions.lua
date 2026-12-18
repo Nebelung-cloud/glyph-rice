@@ -195,7 +195,7 @@ local function record(region, sound)
             or ("set -- -w " .. shell_arg((mon and mon.name) or "region"))
         hl.exec_cmd(
             'm="${XDG_RUNTIME_DIR:-/tmp}/glyph-rec"; '
-            .. 'if pkill -INT -x gpu-screen-recorder; then : > "$m"; exit 0; fi; '
+            .. "if pkill -INT -f '^([^[:space:]]*/)?gpu-screen-recorder([[:space:]]|$)'; then : > \"$m\"; exit 0; fi; "
             .. 'command -v gpu-screen-recorder >/dev/null || { notify-send -a "rec" "Recording unavailable" "gpu-screen-recorder not installed"; exit 1; }; '
             .. pick .. '; '
             .. 'd="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$d"; '
