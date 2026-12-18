@@ -236,25 +236,42 @@ PanelWindow {
                         }
                     }
 
-                    Grid {
+                    // плитки и настройки записи в общей колонке без spacing: отступ над Rec внутри recWrap, иначе col вставил бы свой рывком
+                    Column {
+                        id: tileSection
                         width: parent.width
-                        columns: 4
-                        rowSpacing: 14
-                        Tile { icon: "\u{F009B}"; name: "dnd"; on: Theme.state.dnd; onClicked: Theme.state.dnd = !Theme.state.dnd }
-                        Tile { icon: "\u{F0594}"; name: "night"; on: Sys.night; onClicked: Sys.toggleNight() }
-                        Tile { icon: "\u{F001D}"; name: "airplane"; on: Sys.air; onClicked: Sys.toggleAir() }
-                        Tile { icon: "\u{F0176}"; name: "caffeine"; on: Sys.caffeine; onClicked: Sys.caffeine = !Sys.caffeine }
-                        Tile { icon: on ? "\u{F036C}" : "\u{F036D}"; name: "mic"; on: Sys.micOn; onClicked: Sys.toggleMic() }
-                        Tile { icon: "\u{F044A}"; name: "record"; on: Sys.rec; picked: root.pick === "rec"; onClicked: { root.close(); Sys.toggleRec(); } onMenu: root.pick = picked ? "" : "rec" }
-                        Tile { icon: "\u{F0483}"; name: "vpn"; on: Sys.vpn; onClicked: Sys.toggleVpn() }
-                        Tile { icon: "\u{F050E}"; name: "dark"; on: !Theme.light; onClicked: Theme.setLight(!Theme.light) }
-                    }
 
-                    Loader {
-                        width: parent.width
-                        visible: active
-                        active: root.pick === "rec"
-                        sourceComponent: Rec { width: parent ? parent.width : 426; visible: true; onTouched: root.pin(); onStart: { root.close(); Sys.toggleRec(); } }
+                        Grid {
+                            width: parent.width
+                            columns: 4
+                            rowSpacing: 14
+                            Tile { icon: "\u{F009B}"; name: "dnd"; on: Theme.state.dnd; onClicked: Theme.state.dnd = !Theme.state.dnd }
+                            Tile { icon: "\u{F0594}"; name: "night"; on: Sys.night; onClicked: Sys.toggleNight() }
+                            Tile { icon: "\u{F001D}"; name: "airplane"; on: Sys.air; onClicked: Sys.toggleAir() }
+                            Tile { icon: "\u{F0176}"; name: "caffeine"; on: Sys.caffeine; onClicked: Sys.caffeine = !Sys.caffeine }
+                            Tile { icon: on ? "\u{F036C}" : "\u{F036D}"; name: "mic"; on: Sys.micOn; onClicked: Sys.toggleMic() }
+                            Tile { icon: "\u{F044A}"; name: "record"; on: Sys.rec; picked: root.pick === "rec"; onClicked: { root.close(); Sys.toggleRec(); } onMenu: root.pick = picked ? "" : "rec" }
+                            Tile { icon: "\u{F0483}"; name: "vpn"; on: Sys.vpn; onClicked: Sys.toggleVpn() }
+                            Tile { icon: "\u{F050E}"; name: "dark"; on: !Theme.light; onClicked: Theme.setLight(!Theme.light) }
+                        }
+
+                        // настройки записи выезжают высотой, как список сетей/устройств; Rec грузится лениво
+                        Item {
+                            id: recWrap
+                            readonly property bool open: root.pick === "rec"
+                            width: parent.width
+                            height: open ? (recLoader.item?.height ?? 0) + 16 : 0
+                            Behavior on height { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                            visible: height > 0
+                            clip: true
+                            Loader {
+                                id: recLoader
+                                y: 16
+                                width: parent.width
+                                active: recWrap.open || recWrap.height > 0
+                                sourceComponent: Rec { width: recLoader.width; visible: true; onTouched: root.pin(); onStart: { root.close(); Sys.toggleRec(); } }
+                            }
+                        }
                     }
 
                     Slider { icon: "\u{F00E0}"; visible: Sys.hasBri; value: Sys.bri; onMoved: v => Sys.setBri(v) }
