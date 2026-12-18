@@ -42,6 +42,7 @@ ShellRoot {
         ignoreUnknownSignals: true
         function onPowerRequested() { power.open(); }
         function onSettingsRequested() { prefs.open(); }
+        function onMirrorRequested() { webcam.toggle(); }
         function onPortalRequested() { vpn.requestSignIn(); }
     }
     LazyPanel { id: power; url: "power/Power.qml" }
@@ -64,6 +65,7 @@ ShellRoot {
     Deck { id: deck }
     LazyPanel { id: shot; url: "shot/Shot.qml"; keepAlive: !!(item?.visible) }
     Vpn { id: vpn; wifiNetwork: Sys.wifiNet }
+    LazyPanel { id: webcam; url: "mirror/Mirror.qml" }
     LazyPanel { id: walls; url: "wall/Walls.qml" }
 
     Variants {
@@ -184,6 +186,7 @@ ShellRoot {
     Shortcut { name: "clip"; description: "clipboard"; onPressed: clip.toggle() }
     Shortcut { name: "note"; description: "quick note"; onPressed: note.toggle() }
     Shortcut { name: "charms"; description: "emoji, kaomoji, symbols"; onPressed: charms.toggle() }
+    Shortcut { name: "mirror"; description: "webcam mirror"; onPressed: webcam.toggle() }
     Shortcut { name: "wall"; description: "wallpapers"; onPressed: walls.toggle() }
     Shortcut { name: "game"; description: "game mode"; onPressed: Rules.store.game = !Rules.store.game }
 
@@ -229,6 +232,7 @@ ShellRoot {
             source: Qt.resolvedUrl(lp.url)
             onItemChanged: {
                 if (!item) return;
+                if (lp === webcam) item.settings = Theme.state;
                 if (lp === prefs && item.sel !== undefined) item.sel = shell.lastPrefsSel;
                 if (lp.pending === "open") {
                     lp.pending = "";

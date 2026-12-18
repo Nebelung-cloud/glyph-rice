@@ -14,6 +14,7 @@ import qs.services
 PanelWindow {
     id: root
 
+    signal mirrorRequested
     signal powerRequested
     signal settingsRequested
     signal portalRequested
@@ -123,7 +124,8 @@ PanelWindow {
                         }
                         Row {
                             anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                            spacing: 14
+                            spacing: 10
+                            Round { icon: "\u{F0100}"; onClicked: { root.close(); root.mirrorRequested(); } }
                             Round { icon: "\u{F0493}"; onClicked: { root.close(); root.settingsRequested(); } } // настройки; шеллы — в их SHELL
                             Round { icon: "\u{F0425}"; onClicked: { root.close(); root.powerRequested(); } }
                         }
