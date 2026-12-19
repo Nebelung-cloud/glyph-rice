@@ -200,7 +200,7 @@ Singleton {
     // как в Rules: apply() на старте должен видеть glyph.json, а не умолчания
     Component.onCompleted: stateFile.waitForJob()
     Component.onDestruction: {
-        if (stateSave.running) { stateSave.stop(); stateFile.writeAdapter(); }
+        if (stateSave.running) { stateSave.stop(); stateFile.writeAdapter(); stateFile.waitForJob(); }
     }
     Timer { id: stateSave; interval: 300; onTriggered: stateFile.writeAdapter() }
 
@@ -210,7 +210,7 @@ Singleton {
         blockLoading: true
         atomicWrites: true
         watchChanges: true
-        onFileChanged: reload()
+        onFileChanged: if (!stateSave.running) reload()
         // дебаунс записи: серия нажатий/уведомлений пишется одним атомарным проходом
         onAdapterUpdated: stateSave.restart()
         onLoadFailed: err => { if (err === FileViewError.FileNotFound) writeAdapter(); }
@@ -362,12 +362,12 @@ Singleton {
         Quickshell.execDetached(["bash", "-c", `t=$1 o=$2; shift 2
 roots=()
 for d in "$t" "$HOME/.config/quickshell"/*/term "$(dirname "$o")"; do
-    r=$(readlink -f "$d" 2>/dev/null) && roots+=("$r")
+    r=$(readlink -m "$d" 2>/dev/null) && roots+=("$r")
 done
 ours() {
     [ -L "$1" ] || { [ ! -e "$1" ]; return; }
     local p r
-    p=$(readlink -f "$1") || return 0
+    p=$(readlink -m "$1" 2>/dev/null) || return 1
     for r in "\${roots[@]}"; do
         case $p in "$r"/*) return 0 ;; esac
     done
@@ -375,7 +375,10 @@ ours() {
 }
 for f in gtk-3.0/gtk.css gtk-4.0/gtk.css qtengine.colors; do
     l=$HOME/.config/$f
+    p=$(dirname "$l")
+    [ ! -L "$p" ] || ours "$p" || continue
     ours "$l" || continue
+    mkdir -p "$p"
     if [ $# -gt 0 ]; then mkdir -p "$(dirname "$o/$f")" && sed "$@" "$t/$f" > "$o/$f" && ln -sfn "$o/$f" "$l"; else ln -sfn "$t/$f" "$l"; fi
 done`,
             "bash", Quickshell.shellPath("term"), riceState + "/glyph"].concat(sed));

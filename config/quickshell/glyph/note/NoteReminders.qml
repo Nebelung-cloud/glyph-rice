@@ -7,6 +7,7 @@ Scope {
     id: root
 
     property string directory: ""
+    property bool enabled: true
     property bool active: false
     readonly property var deadlines: Theme.state.noteReminders
     readonly property bool anyDeadlines: Object.keys(root.deadlines).length > 0
@@ -15,7 +16,7 @@ Scope {
     property bool _ticking: false
 
     function ensureDirectory() {
-        if (!directory && anyDeadlines && !dirProc.running) dirProc.running = true;
+        if (enabled && !directory && anyDeadlines && !dirProc.running) dirProc.running = true;
     }
 
     Process {
@@ -61,6 +62,10 @@ Scope {
     }
 
     function tick() {
+        if (!enabled) {
+            poll.stop();
+            return;
+        }
         if (_ticking) return;
         _ticking = true;
         try {
@@ -92,13 +97,16 @@ Scope {
         }
     }
 
-    Component.onCompleted: if (anyDeadlines) ensureDirectory()
+    Component.onCompleted: if (enabled && anyDeadlines) ensureDirectory()
+    onEnabledChanged: if (!enabled) poll.stop(); else if (anyDeadlines) tick()
     onDeadlinesChanged: {
+        if (!enabled) return;
         if (active) now = Date.now();
         tick();
     }
-    onDirectoryChanged: tick()
+    onDirectoryChanged: if (enabled) tick()
     onActiveChanged: {
+        if (!enabled) return;
         if (active) now = Date.now();
         if (hasDeadlines) tick();
     }

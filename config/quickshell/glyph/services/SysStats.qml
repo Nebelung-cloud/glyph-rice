@@ -137,8 +137,9 @@ for c in /sys/class/drm/card*/device; do [ -e "$c/gpu_busy_percent" ] && { print
         root._lastDf = now;
         if (!df.running) df.running = true;
     }
-    onDetailedChanged: if (detailed) maybeDf()
-    onHomeChanged: if (home) maybeDf()
+    onDetailedChanged: if (detailed) { maybeDf(); if (root.home || root.cat) sample(); }
+    onHomeChanged: if (home) { maybeDf(); if (root.cat && !root.detailed) sample(); }
+    onHomeGpuChanged: if (homeGpu && root.home && !root.detailed) sample()
     onHomeDiskChanged: if (homeDisk) maybeDf()
 
     Timer {

@@ -16,7 +16,10 @@ def channel(mac):
         s.settimeout(4)
         s.connect((mac, 1))
         s.send(struct.pack(">BHH", 6, 1, len(q)) + q)
-        m = re.search(rb"\x19\x00\x03\x08(.)", s.recv(1024), re.S)
+        resp = s.recv(1024)
+    if not resp or resp[0] != 0x07:
+        sys.exit("sdp error")
+    m = re.search(rb"\x19\x00\x03\x08(.)", resp, re.S)
     if not m:
         print("not a Nothing device", file=sys.stderr)
         sys.exit(2)

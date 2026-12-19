@@ -3,6 +3,7 @@ import QtQuick.Shapes
 import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Networking
 import Quickshell.Services.UPower
 import Quickshell.Wayland
@@ -42,6 +43,26 @@ PanelWindow {
     SystemClock { id: clock; precision: SystemClock.Minutes }
     readonly property real screenW: (root.screen?.width ?? 1920) / Theme.s
     readonly property real screenH: (root.screen?.height ?? 1080) / Theme.s
+
+    // локальные оверрайды трея поверх риса (как hypr/user.lua): ~/.local/state/rice/glyph/bar/parts.json → { "имя": "Файл.qml" }
+    property var userParts: ({})
+    function parseUserParts(raw) {
+        try {
+            const p = JSON.parse(raw || "{}");
+            userParts = p && typeof p === "object" && !Array.isArray(p) ? p : {};
+        } catch (e) { userParts = {}; }
+    }
+    FileView {
+        id: userPartsFile
+        path: Theme.riceState + "/glyph/bar/parts.json"
+        blockLoading: true
+        watchChanges: true
+        printErrors: false
+        onLoaded: root.parseUserParts(text())
+        onFileChanged: reload()
+        onLoadFailed: root.userParts = ({})
+        Component.onCompleted: { waitForJob(); root.parseUserParts(text()); }
+    }
     GlassWall {
         id: barGlass
         active: Theme.isGlass("bar") && root.visible
@@ -184,8 +205,33 @@ PanelWindow {
                         id: part
                         required property string modelData
                         readonly property bool quick: modelData !== "mode" && modelData !== "power"
-                        sourceComponent: root.parts[modelData] ?? null
-                        visible: !!sourceComponent && (modelData !== "battery" || root.bat.isLaptopBattery)
+                        readonly property string userFile: {
+                            const raw = typeof root.userParts[modelData] === "string" ? root.userParts[modelData].trim() : "";
+                            return /^[^/\\\0]+\.qml$/.test(raw) && !raw.includes("..") ? raw : "";
+                        }
+                        property bool userFailed: false
+                        readonly property bool shown: (!!userFile && !userFailed || !!root.parts[modelData]) && (modelData !== "battery" || root.bat.isLaptopBattery)
+                        function load() {
+                            userFailed = false;
+                            if (userFile) {
+                                sourceComponent = null;
+                                source = Theme.url(`${Theme.riceState}/glyph/bar/${userFile}`);
+                            } else {
+                                source = "";
+                                sourceComponent = root.parts[modelData] ?? null;
+                            }
+                        }
+                        active: shown
+                        visible: shown && status === Loader.Ready
+                        Component.onCompleted: load()
+                        onUserFileChanged: load()
+                        onStatusChanged: {
+                            if (status === Loader.Error && String(source) !== "") {
+                                userFailed = true;
+                                source = "";
+                                sourceComponent = root.parts[modelData] ?? null;
+                            }
+                        }
                         TapHandler { enabled: part.quick; onTapped: root.trayClicked() }
                         HoverHandler { enabled: part.quick; cursorShape: Qt.PointingHandCursor }
                     }
@@ -220,7 +266,7 @@ PanelWindow {
             }
         }
     }
-    Binding { target: SysStats; property: "cat"; value: Theme.state.bar.includes("cat") && Quickshell.screens.some(s => Theme.scr(s.name, "bar")) }
+    Binding { target: SysStats; property: "cat"; value: Rules.moving && Theme.state.bar.includes("cat") && Quickshell.screens.some(s => Theme.scr(s.name, "bar")) }
     // сеть: две дуги и точка, концы круглые, как у батареи; выключен — косая черта
     Component {
         id: wifiC
@@ -366,7 +412,7 @@ PanelWindow {
         property real t: root.powOpen ? 1 : 0
         Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
         visible: t > 0
-        onVisibleChanged: if (!visible) root.popHovered = false
+        onVisibleChanged: if (!visible) { root.popHovered = false; root.powPeek = -1; }
         // от внутреннего края пилюли бара с зазором 14; сбоку растёт вверх от popAt, сверху — вниз и влево
         anchor.item: pill
         anchor.rect: root.vert ? Qt.rect(pill.width + 14, root.popAt.y, 1, 1) : Qt.rect(root.popAt.x, pill.height + 14, 1, 1)

@@ -74,11 +74,27 @@ PanelWindow {
         return first >= 0 ? first : fallback;
     }
     property int selected: -1
+    property var activeCameraId: null
+    property string activeCameraDesc: ""
     readonly property int index: selected >= 0 && selected < devices.videoInputs.length
         ? selected : preferredIndex(devices.videoInputs, -1)
     Connections {
         target: devices
-        function onVideoInputsChanged() { root.selected = -1; root.restart(); }
+        function onVideoInputsChanged() {
+            const inputs = devices.videoInputs;
+            if (root.selected >= 0 && root.activeCameraDesc) {
+                let match = inputs.findIndex(d => d.id === root.activeCameraId);
+                if (match < 0) match = inputs.findIndex(d => d.description === root.activeCameraDesc && !root.isVirtual(d));
+                if (match >= 0) {
+                    root.selected = match;
+                    return;
+                }
+            }
+            root.selected = -1;
+            root.activeCameraId = null;
+            root.activeCameraDesc = "";
+            root.restart();
+        }
     }
 
     // Prefer detail at a usable frame rate. Avoid opening a 4K stream for a small preview.
@@ -121,6 +137,8 @@ PanelWindow {
         onTriggered: {
             if (!root.visible || root.index < 0) return;
             const device = devices.videoInputs[root.index];
+            root.activeCameraId = device.id;
+            root.activeCameraDesc = device.description;
             cam.cameraDevice = device;
             const format = root.bestFormat(device.videoFormats);
             root.startStream(format);
@@ -137,6 +155,7 @@ PanelWindow {
         target: preview.videoSink
         enabled: root.waiting
         function onVideoFrameChanged() {
+            if (!preview.videoSink.videoSize.width) return;
             root.waiting = false;
             watchdog.stop();
         }
@@ -165,24 +184,22 @@ PanelWindow {
         color: Theme.s1
 
         CaptureSession {
-            camera: Camera { id: cam }
+            camera: Camera {
+                id: cam
+                onErrorOccurred: {
+                    root.waiting = false;
+                    watchdog.stop();
+                    root.failed = true;
+                }
+            }
             videoOutput: preview
         }
         VideoOutput {
             id: preview
             anchors.fill: parent
+            visible: !statusText.visible
             fillMode: VideoOutput.PreserveAspectCrop
             transform: Scale { origin.x: preview.width / 2; xScale: root.flipped ? -1 : 1 }
-        }
-        Text {
-            anchors.centerIn: parent
-            width: parent.width - 32
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            color: Theme.fg
-            font.family: Theme.ui
-            visible: root.index < 0 || root.failed || root.waiting || !cam.active || !!cam.errorString
-            text: root.index < 0 ? (devices.videoInputs.length ? "Choose a camera" : "No camera found") : cam.errorString || (root.failed ? "No video signal" : "Starting camera…")
         }
 
         HoverHandler { id: hover }
@@ -202,6 +219,30 @@ PanelWindow {
             }
         }
 
+        Column {
+            anchors.centerIn: parent
+            width: parent.width - 32
+            spacing: 10
+            Text {
+                id: statusText
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: Theme.fg
+                font.family: Theme.ui
+                visible: root.index < 0 || root.failed || root.waiting || !cam.active || !!cam.errorString
+                text: root.index < 0 ? (devices.videoInputs.length ? "Choose a camera" : "No camera found") : cam.errorString || (root.failed ? "No video signal" : "Starting camera…")
+            }
+            ActionChip {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: root.index >= 0 && !root.waiting && !startLater.running
+                    && (root.failed || !!cam.errorString || !cam.active)
+                label: "Retry"
+                onClicked: root.restart()
+            }
+        }
+
         ActionChip {
             anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
@@ -211,16 +252,6 @@ PanelWindow {
             width: Math.min(frame.width - 20, 240)
             label: root.index < 0 ? "Select camera" : "↻  " + devices.videoInputs[root.index].description
             onClicked: root.selected = (root.index + 1) % devices.videoInputs.length
-        }
-
-        ActionChip {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 54
-            visible: root.index >= 0 && !root.waiting && !startLater.running
-                && (root.failed || !!cam.errorString || !cam.active)
-            label: "Retry"
-            onClicked: root.restart()
         }
 
         Row {
@@ -252,6 +283,7 @@ PanelWindow {
             width: parent.width - 8
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: parent.label
             font.family: Theme.ui
             font.pixelSize: parent.danger ? 21 : 13

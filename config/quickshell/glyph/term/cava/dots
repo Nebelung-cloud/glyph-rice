@@ -30,6 +30,7 @@ def render_row(values, threshold):
 def run(cols, rows):
     global resized
     resized = False
+    rows = max(1, rows)
     cfg = configparser.ConfigParser(interpolation=None, strict=False)
     cfg.read(CONFIG)
     cfg.remove_section("output")
@@ -44,29 +45,37 @@ def run(cols, rows):
         cfg.write(f)
         f.flush()
         with subprocess.Popen(["cava", "-p", f.name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as p:
-            sys.stdout.write("\x1b[2J")  # окно уменьшили — без этого справа и снизу остался бы старый кадр
-            prev = None
-            for line in p.stdout:
-                if resized:
+            try:
+                sys.stdout.write("\x1b[2J")  # окно уменьшили — без этого справа и снизу остался бы старый кадр
+                prev = None
+                for line in p.stdout:
+                    if resized:
+                        p.terminate()
+                        return True  # окно поменялось — заново под новый размер
+                    try:
+                        v = [int(x) for x in line.strip().split(";") if x]
+                    except ValueError:
+                        continue  # перед ошибкой cava пишет в stdout заголовок окна (\e]0;cava\a) — не кадр, ошибка будет ниже
+                    if v == prev:
+                        continue  # тишина / одинаковый кадр — не пишем в TTY
+                    prev = v
+                    rows_out = "\n".join(render_row(v, r) for r in range(rows, 0, -1))
+                    sys.stdout.write("\x1b[?2026h\x1b[H" + rows_out + "\x1b[?2026l")
+                    sys.stdout.flush()
+                sys.exit(p.stderr.read() or None)  # cava упал — покажем почему, когда вернём экран
+            finally:
+                if p.poll() is None:
                     p.terminate()
-                    return True  # окно поменялось — заново под новый размер
-                try:
-                    v = [int(x) for x in line.strip().split(";") if x]
-                except ValueError:
-                    continue  # перед ошибкой cava пишет в stdout заголовок окна (\e]0;cava\a) — не кадр, ошибка будет ниже
-                if v == prev:
-                    continue  # тишина / одинаковый кадр — не пишем в TTY
-                prev = v
-                rows_out = "\n".join(render_row(v, r) for r in range(rows, 0, -1))
-                sys.stdout.write("\x1b[?2026h\x1b[H" + rows_out + "\x1b[?2026l")
-                sys.stdout.flush()
-            sys.exit(p.stderr.read() or None)  # cava упал — покажем почему, когда вернём экран
 
 
 if sys.argv[1:]:
     os.execvp("cava", ["cava", *sys.argv[1:]])  # с флагами (cava -v, -p …) — обычный cava
 
+if not shutil.which("cava"):
+    sys.exit("cava not found")
+
 signal.signal(signal.SIGWINCH, _on_winch)
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 sys.stdout.write("\x1b[?1049h\x1b[?25l")  # свой экран, без курсора
 try:
     while run(*shutil.get_terminal_size()):
@@ -75,3 +84,4 @@ except KeyboardInterrupt:
     pass
 finally:
     sys.stdout.write("\x1b[?25h\x1b[?1049l")
+    sys.stdout.flush()

@@ -20,8 +20,8 @@ Scope {
             if (Sys.buds && root.armed) {
                 root.name = Sys.buds.name;
                 root.hardwareName = Sys.buds.deviceName || root.name;
-                root.active = true;
                 if (winLoader.item) winLoader.item.show();
+                else root.active = true;
             }
         }
     }
@@ -210,7 +210,7 @@ Scope {
                                 id: bat
                                 required property string modelData
                                 readonly property real v: Sys.ear?.[modelData] ?? 0
-                                property real k: 0
+                                property real k
                                 NumberAnimation on k { from: 0; to: 1; duration: 900; easing.type: Easing.OutCubic }
                                 spacing: 8
                                 Item {

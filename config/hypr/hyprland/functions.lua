@@ -192,14 +192,14 @@ local function record(region, sound)
         local audio = sound and " -a default_output" or ""
         local pick = region
             and 'r="$(slurp -f %wx%h+%x+%y)" || exit 0; set -- -w region -region "$r"'
-            or ("set -- -w " .. shell_arg((mon and mon.name) or "region"))
+            or ("set -- -w " .. shell_arg((mon and mon.name) or "screen"))
         hl.exec_cmd(
-            'm="${XDG_RUNTIME_DIR:-/tmp}/glyph-rec"; '
-            .. "if pkill -INT -f '^([^[:space:]]*/)?gpu-screen-recorder([[:space:]]|$)'; then : > \"$m\"; exit 0; fi; "
+            'm="${XDG_RUNTIME_DIR:-/tmp}/glyph-rec"; pat=\'^([^[:space:]]*/)?gpu-screen-recorder([[:space:]]|$)\'; '
+            .. 'if pkill -INT -f "$pat"; then i=0; while pgrep -f "$pat" >/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done; : > "$m"; exit 0; fi; '
             .. 'command -v gpu-screen-recorder >/dev/null || { notify-send -a "rec" "Recording unavailable" "gpu-screen-recorder not installed"; exit 1; }; '
             .. pick .. '; '
             .. 'd="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$d"; '
-            .. 'gpu-screen-recorder "$@"' .. audio .. ' -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & : > "$m"; wait; : > "$m"'
+            .. 'gpu-screen-recorder "$@"' .. audio .. ' -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & sleep 0.15; : > "$m"; wait; : > "$m"'
         )
     end
 end
@@ -213,4 +213,5 @@ return {
     resize_active_window = resize_active_window,
     wsaction             = wsaction,
     move_actions         = move_actions,
+    shell_arg            = shell_arg,
 }

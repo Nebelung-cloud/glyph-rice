@@ -2,17 +2,23 @@
 fish_add_path -g ~/.local/bin
 
 if status is-interactive
-    # Кэшируем сгенерированные init-скрипты (пересобираются автоматически при обновлении бинарника):
-    # убирает 3–4 синхронных форка при каждом открытии терминала
+    # Кэшируем сгенерированные init-скрипты (пересобираются при смене реального пути бинарника или обновлении):
+    # убирает 3–4 синхронных форка при каждом открытии терминала; заголовок # <real_path> чинит и NixOS (mtime = 1970)
     function _glyph_cache_init -a name bin
-        set -l bin_path (command -v $bin 2>/dev/null)
+        set -l bin_path (command -s $bin 2>/dev/null)
         test -n "$bin_path"; or return
-        set -l cache_dir (set -q XDG_CACHE_HOME; and echo "$XDG_CACHE_HOME/fish"; or echo "$HOME/.cache/fish")
+        set -l real (path resolve -- $bin_path)
+        set -l cache_dir (test -n "$XDG_CACHE_HOME"; and echo "$XDG_CACHE_HOME/fish"; or echo "$HOME/.cache/fish")
         set -l cache "$cache_dir/$name.fish"
-        if not test -s "$cache"; or test "$bin_path" -nt "$cache"
+        set -l stale 1
+        if test -s "$cache"; and not test "$bin_path" -nt "$cache"
+            read -l hdr < "$cache"
+            test "$hdr" = "# $real"; and set stale 0
+        end
+        if test "$stale" -eq 1
             mkdir -p "$cache_dir"
             set -l tmp "$cache.$fish_pid.tmp"
-            if $bin_path $argv[3..] > "$tmp" 2>/dev/null
+            if begin; printf '# %s\n' "$real"; and $bin_path $argv[3..]; end > "$tmp" 2>/dev/null
                 mv -f "$tmp" "$cache"
             else
                 rm -f "$tmp"

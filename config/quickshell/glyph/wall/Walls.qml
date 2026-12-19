@@ -110,6 +110,10 @@ PanelWindow {
     function flushFiles() {
         const f = root.fresh.slice().sort();
         if (f.join("\n") !== root.files.join("\n")) root.files = f;
+        if (root.view && f.includes(root.view) && prev.item?.cur?.status === Image.Error) {
+            prev.item.shown = "";
+            prev.item.change();
+        }
     }
     Timer { id: filesFlush; interval: 150; onTriggered: root.flushFiles() }
 

@@ -62,7 +62,6 @@ Singleton {
     // кэш на диске: lock.qml и рестарт шелла показывают погоду мгновенно без лишних curl
     readonly property string cachePath: Theme.riceState + "/weather.json"
     property bool _booting: true
-    property double _cachedAt: 0
     FileView { id: cacheFile; path: root.cachePath; blockLoading: true; atomicWrites: true; printErrors: false }
 
     function applyForecast(j) {
@@ -93,18 +92,27 @@ Singleton {
     Process {
         id: where
         property bool gotLoc: false
+        property bool exited: false
+        property bool streamDone: false
         command: ["curl", "-sf", "--max-time", "10", "https://ipinfo.io/loc"]
-        onStarted: gotLoc = false
-        onExited: code => { if (code !== 0 && !root.loc) root.scheduleRetry(); }
+        function finish() {
+            if (exited && streamDone && !gotLoc && !root.loc) root.scheduleRetry();
+        }
+        onStarted: { gotLoc = false; exited = false; streamDone = false; }
+        onExited: { exited = true; finish(); }
         stdout: StdioCollector {
             onStreamFinished: {
-                if (!/^-?[\d.]+,-?[\d.]+$/.test(text.trim())) {
-                    if (!root.loc) root.scheduleRetry();
-                    return;
+                const raw = text.trim();
+                if (/^-?[\d.]+,-?[\d.]+$/.test(raw)) {
+                    const [lat, lon] = raw.split(",").map(Number);
+                    const c = root.coordinates(lat, lon);
+                    if (c) {
+                        where.gotLoc = true;
+                        root.detectedLoc = c;
+                    }
                 }
-                const [lat, lon] = text.trim().split(",").map(Number);
-                where.gotLoc = true;
-                root.detectedLoc = root.coordinates(lat, lon);
+                where.streamDone = true;
+                where.finish();
             }
         }
     }
@@ -139,7 +147,6 @@ Singleton {
                 let j;
                 try { j = JSON.parse(text); } catch (e) { root.scheduleRetry(); return; }
                 if (!root.applyForecast(j)) { root.scheduleRetry(); return; }
-                root._cachedAt = Date.now();
                 root.saveCache(j);
             }
         }
@@ -162,7 +169,6 @@ Singleton {
             const age = Date.now() - (c.ts || 0);
             if (!manualLoc && !envLoc && c.detectedLoc && age < 6 * 3600 * 1000) detectedLoc = c.detectedLoc;
             if (c.loc === loc && c.data && age < 25 * 60 * 1000 && applyForecast(c.data)) {
-                _cachedAt = c.ts;
                 fresh = true;
             }
         } catch (e) {}

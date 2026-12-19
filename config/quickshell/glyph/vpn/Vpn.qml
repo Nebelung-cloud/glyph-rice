@@ -221,7 +221,7 @@ Scope {
             function parseProf(t) {
                 const cur = /^current: *(\S+)/m.exec(t)?.[1], b = t.split(/\n- /).find(s => s.startsWith(`uid: ${cur}`)) ?? "";
                 const f = k => new RegExp(`^ +${k}: *(.*)$`, "m").exec(b)?.[1]?.trim() ?? "";
-                return { name: f("name"), host: /\/\/([^/:]+)/.exec(f("url"))?.[1] ?? "local", updated: +f("updated"), spent: +f("upload") + +f("download"), total: +f("total") };
+                return { name: f("name"), host: /\/\/([^/:]+)/.exec(f("url"))?.[1] ?? "local", updated: +f("updated"), spent: (Number(f("upload")) || 0) + (Number(f("download")) || 0), total: +f("total") };
             }
             function bytes(n) {
                 const u = ["b", "kb", "mb", "gb", "tb", "pb"];
@@ -244,7 +244,7 @@ Scope {
 
             Process {
                 id: traffic
-                running: !!root.verge && root.shown
+                running: !!root.verge && root.shown && !retry.running && win.retryCount <= 5
                 command: ["sh", "-c", win.core, "/traffic", win.home]
                 stdout: SplitParser {
                     onRead: l => {
@@ -262,10 +262,12 @@ Scope {
                         win.retryCount++;
                         retry.interval = Math.min(45000, 5000 * win.retryCount);
                         retry.restart();
+                    } else if (root.shown && root.verge) {
+                        win.retryCount = 6;
                     }
                 }
             }
-            Timer { id: retry; interval: 5000; onTriggered: if (root.shown && root.verge) traffic.running = true }
+            Timer { id: retry; interval: 5000 }
 
             property int links: 0
             Process {
@@ -307,11 +309,21 @@ Scope {
             function speed(b) { const k = b / 1024; return k >= 1000 ? [(k / 1024).toFixed(1), "mb/s"] : [k.toFixed(1), "kb/s"]; }
 
             property int cur: 0
+            property bool curSynced: false
+            onWaysChanged: {
+                if (root.shown && !curSynced && ways.length) {
+                    cur = Math.max(0, ways.findIndex(w => w.on));
+                    curSynced = true;
+                    list.positionViewAtIndex(cur, ListView.Contain);
+                }
+            }
             property real t: 0
             Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
 
             function onOpen() {
+                retry.stop();
                 retryCount = 0;
+                curSynced = ways.length > 0;
                 cur = Math.max(0, ways.findIndex(w => w.on));
                 if (root.verge && !kindsP.running) kindsP.running = true;
                 t = Qt.binding(() => root.shown ? 1 : 0);
@@ -323,6 +335,10 @@ Scope {
             onVisibleChanged: {
                 if (visible) list.positionViewAtIndex(cur, ListView.Contain);
                 else if (!root.shown) unloadT.restart();
+            }
+            Connections {
+                target: root
+                function onShownChanged() { if (!root.shown && !win.visible) unloadT.restart(); }
             }
             Timer { id: unloadT; interval: 250; onTriggered: if (!root.shown && !win.visible) root.panelAlive = false }
 

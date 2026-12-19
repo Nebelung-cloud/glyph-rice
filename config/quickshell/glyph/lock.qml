@@ -47,6 +47,7 @@ ShellRoot {
     property string mainKbdName: ""
     function abbr(name) { return name.slice(0, 2).toLowerCase(); }
     Process {
+        id: kbdProc
         running: true
         command: ["hyprctl", "devices", "-j"]
         stdout: StdioCollector {
@@ -60,13 +61,19 @@ ShellRoot {
             }
         }
     }
+    Timer { id: kbdRefresh; interval: 100; onTriggered: if (!kbdProc.running) kbdProc.running = true }
     Connections {
         target: Hyprland
         function onRawEvent(e) {
             if (e.name !== "activelayout") return;
             const comma = e.data.indexOf(",");
             const dev = comma >= 0 ? e.data.slice(0, comma) : "";
-            if (!shell.mainKbdName || dev === shell.mainKbdName) shell.layout = shell.abbr(e.data.slice(comma + 1));
+            if (!shell.mainKbdName || dev === shell.mainKbdName) {
+                kbdRefresh.stop();
+                shell.layout = shell.abbr(e.data.slice(comma + 1));
+            } else if (dev) {
+                kbdRefresh.restart();
+            }
         }
     }
 

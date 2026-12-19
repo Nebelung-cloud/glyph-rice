@@ -117,11 +117,20 @@ services() {
 
 links() {
     say "symlinks (old files → $BACKUP)"
-    local src dst
+    local state="${XDG_STATE_HOME:-$HOME/.local/state}/rice"
+    local state_real; state_real="$(readlink -m "$state")"
+    local src dst src_real dst_real
     for l in "${LINKS[@]}"; do
         read -r src dst <<<"$l"
         src="$DOTS/$src" dst="$HOME/$dst"
-        [ "$(readlink "$dst")" = "$src" ] && continue
+        src_real="$(readlink -m "$src")"
+        if [ -L "$dst" ]; then
+            dst_real="$(readlink -m "$dst" 2>/dev/null || true)"
+            # идемпотентность: пропускаем ссылки на тот же файл (в т.ч. через rice → ~/.config/quickshell/glyph/term)
+            # и живые сгенерированные копии Theme.apps() в $state
+            [ "$dst_real" = "$src_real" ] && continue
+            case "$dst_real" in "$state_real"/*) [ -e "$dst" ] && continue ;; esac
+        fi
         if [ -e "$dst" ] || [ -L "$dst" ]; then
             mkdir -p "$BACKUP/$(dirname "${dst#"$HOME"/}")"
             mv "$dst" "$BACKUP/${dst#"$HOME"/}"
@@ -131,15 +140,17 @@ links() {
         echo "  $dst"
     done
     # rules.json и kitty.conf шелл создаст сам; rice поднимет glyph и соберёт тему папок
-    local state="${XDG_STATE_HOME:-$HOME/.local/state}/rice"
     mkdir -p "$HOME/.config/demonshot" "$state"
     [ -s "$state/shell" ] || echo glyph > "$state/shell"
     mkdir -p "$HOME/Pictures/Wallpapers" # пикер обоев (Super+Shift+W) смотрит сюда
-    fc-cache "$HOME/.local/share/fonts/glyph" >/dev/null
+    command -v fc-cache >/dev/null && fc-cache "$HOME/.local/share/fonts/glyph" >/dev/null || true
     command -v gsettings >/dev/null || return 0 # --links на системе без GNOME-схем
     # тёмный режим для Zen, Electron и libadwaita (через портал) и тёмная gtk3-база под наш gtk.css
-    gsettings set org.gnome.desktop.interface color-scheme prefer-dark
-    gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark
+    # из TTY без D-Bus или без gsettings-desktop-schemas не валим установку до greeter
+    if gsettings writable org.gnome.desktop.interface color-scheme >/dev/null 2>&1; then
+        gsettings set org.gnome.desktop.interface color-scheme prefer-dark || true
+        gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark || true
+    fi
 }
 
 greeter() { # тема входа. Копия, а не ссылка: пользователь sddm не прочтёт закрытый $HOME

@@ -10,6 +10,7 @@ Rectangle {
     id: root
     property string kind // "wifi" | "bt" | "" — закрыт
     signal portalRequested
+    readonly property alias dragging: fl.dragging
 
     readonly property bool open: kind === "wifi" || kind === "bt"
     // что показано: закрыли — остаётся, пока список сжимается (Quick), иначе он пустел бы сразу

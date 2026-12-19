@@ -22,7 +22,7 @@ class EarTest(unittest.TestCase):
         rfcomm, sdp = MagicMock(), MagicMock()
         rfcomm.__enter__.return_value = rfcomm
         sdp.__enter__.return_value = sdp
-        sdp.recv.return_value = b"\x19\x00\x03\x08\x01"
+        sdp.recv.return_value = b"\x07\x00\x01\x00\x07\x00\x05\x19\x00\x03\x08\x01\x00"
         rfcomm.recv.side_effect = responses
         output = io.StringIO()
         with patch("socket.socket", side_effect=[rfcomm, sdp]), \
@@ -66,13 +66,26 @@ class EarTest(unittest.TestCase):
         rfcomm, sdp = MagicMock(), MagicMock()
         rfcomm.__enter__.return_value = rfcomm
         sdp.__enter__.return_value = sdp
-        sdp.recv.return_value = b"\x00\x00"
+        sdp.recv.return_value = b"\x07\x00\x01\x00\x05\x00\x02\x35\x00\x00"
         with patch("socket.socket", side_effect=[rfcomm, sdp]), \
                 patch("sys.argv", [str(HELPER), "00:11:22:33:44:55"]), \
                 contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as ctx:
                 runpy.run_path(str(HELPER), run_name="__main__")
         self.assertEqual(ctx.exception.code, 2)
+
+    def test_sdp_error_or_disconnect_is_retryable(self):
+        for reply in (b"", b"\x01\x00\x01\x00\x02\x00\x01"):
+            with self.subTest(reply=reply):
+                rfcomm, sdp = MagicMock(), MagicMock()
+                rfcomm.__enter__.return_value = rfcomm
+                sdp.__enter__.return_value = sdp
+                sdp.recv.return_value = reply
+                with patch("socket.socket", side_effect=[rfcomm, sdp]), \
+                        patch("sys.argv", [str(HELPER), "00:11:22:33:44:55"]):
+                    with self.assertRaisesRegex(SystemExit, "sdp error") as ctx:
+                        runpy.run_path(str(HELPER), run_name="__main__")
+                self.assertNotEqual(ctx.exception.code, 2)
 
 
 if __name__ == "__main__":

@@ -42,21 +42,23 @@ WlSessionLockSurface {
         // activeFocus слетает и клавиши дропаются. Возвращаем фокус, не конфликтуя с активной поверхностью другого монитора
         readonly property bool winActive: Window.window ? Window.window.active : false
         readonly property bool canFocus: visible && !root.auth.leaving && Boolean(Window.window) && (winActive || Qt.application.state !== Qt.ApplicationActive)
-        function ensureFocus() {
+        property int focusTries: 0
+        function ensureFocus(reset) {
+            if (reset) focusTries = 0;
             if (!stage.activeFocus && stage.canFocus) stage.forceActiveFocus();
         }
-        Component.onCompleted: ensureFocus()
-        onCanFocusChanged: if (canFocus) ensureFocus()
-        onWinActiveChanged: if (winActive) ensureFocus()
-        onActiveFocusChanged: if (!activeFocus) Qt.callLater(ensureFocus)
+        Component.onCompleted: ensureFocus(true)
+        onCanFocusChanged: if (canFocus) ensureFocus(true)
+        onWinActiveChanged: if (winActive) ensureFocus(true)
+        onActiveFocusChanged: if (activeFocus) focusTries = 0; else { focusTries = 0; Qt.callLater(ensureFocus); }
         Timer {
             interval: 200
             repeat: true
-            running: !stage.activeFocus && stage.canFocus
-            onTriggered: stage.ensureFocus()
+            running: !stage.activeFocus && stage.canFocus && stage.focusTries < 15
+            onTriggered: { stage.focusTries++; stage.ensureFocus(); }
         }
-        HoverHandler { onHoveredChanged: if (hovered) stage.ensureFocus() }
-        TapHandler { onPressedChanged: if (pressed) stage.ensureFocus() }
+        HoverHandler { onHoveredChanged: if (hovered) stage.ensureFocus(true) }
+        TapHandler { onPressedChanged: if (pressed) stage.ensureFocus(true) }
 
         Keys.onPressed: e => {
             if (root.auth.leaving) return;

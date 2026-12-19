@@ -79,6 +79,7 @@ Scope {
             screen: root.activeScreen
             visible: t > 0
             onVisibleChanged: if (!visible && !win.open) unloadT.restart()
+            onOpenChanged: if (!open && !visible) unloadT.restart()
             Timer { id: unloadT; interval: 200; onTriggered: if (!win.open && !win.visible) root.winAlive = false }
 
             anchors.bottom: true

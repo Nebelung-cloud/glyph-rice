@@ -13,7 +13,7 @@ Item {
     property color on: Theme.fg
     property color off: Theme.s3
     property bool animate: true
-    property real shown: Math.max(0, Math.min(1, f))
+    property real shown: Number.isFinite(f) ? Math.max(0, Math.min(1, f)) : 0
     Behavior on shown {
         enabled: root.visible && root.animate && Rules.moving
         NumberAnimation { duration: Math.min(480, Math.max(140, root.n * 8)); easing.type: Easing.OutCubic }

@@ -20,14 +20,14 @@ roots=
 init_roots() {
     [ -n "$roots" ] && return 0
     for d in "$q"/*/term "$state"; do
-        r=$(readlink -f "$d" 2>/dev/null) || continue
+        r=$(readlink -m "$d" 2>/dev/null) || continue
         roots="$roots
 $r"
     done
 }
 ours() {
     [ -L "$1" ] || { [ ! -e "$1" ]; return; }
-    t=$(readlink -f "$1" 2>/dev/null) || return 0
+    t=$(readlink -m "$1" 2>/dev/null) || return 1
     init_roots
     old_ifs=$IFS
     IFS='
@@ -52,10 +52,14 @@ term() {
         # на старте/рестарте не сбрасываем уже актуальные ссылки и сгенерированные копии текущего шелла в $state/$shname/
         if [ "$cur_link" = "$src" ]; then continue; fi
         if [ "$bounce" -eq 0 ] && [ "$cur_link" = "$state/$shname/$f" ] && [ -e "$cur_link" ]; then continue; fi
+        parent=$(dirname "$dst")
+        [ ! -L "$parent" ] || ours "$parent" || continue
         ours "$dst" || continue
-        ln -sfn "$src" "$dst"
-        changed=1
-        case $f in gtk-*|qtengine.colors) gtk_changed=1 ;; esac
+        mkdir -p "$parent"
+        if ln -sfn "$src" "$dst"; then
+            changed=1
+            case $f in gtk-*|qtengine.colors) gtk_changed=1 ;; esac
+        fi
     done
     if [ "$bounce" -ne 0 ] || [ "$changed" -ne 0 ]; then
         pkill -USR1 -x cava 2>/dev/null || true
@@ -73,8 +77,10 @@ term() {
             fi
         fi
         if [ "$bounce" -ne 0 ] || [ "$icon_changed" -ne 0 ]; then
-            gsettings set $g icon-theme Papirus-Dark
-            gsettings set $g icon-theme Rice
+            if [ -d "${XDG_DATA_HOME:-$HOME/.local/share}/icons/Rice" ]; then
+                gsettings set $g icon-theme Papirus-Dark
+                gsettings set $g icon-theme Rice
+            fi
         fi
     fi
 }

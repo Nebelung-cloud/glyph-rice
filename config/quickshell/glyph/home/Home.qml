@@ -299,7 +299,7 @@ Scope {
                     id: catW
                     W {
                         id: cw
-                        Gif { anchors.fill: parent; playing: root.home; bg: Theme.isGlass("widgets") ? Theme.fade(Theme.s1, 0) : cw.color }
+                        Gif { anchors.fill: parent; playing: root.home && Rules.moving; bg: Theme.isGlass("widgets") ? Theme.fade(Theme.s1, 0) : cw.color }
                     }
                 }
 

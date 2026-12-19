@@ -304,6 +304,7 @@ class Search(Handler):
                     self.remove_mark()
         else:
             self.remove_mark()
+            self._last_mark = key
 
     def remove_mark(self) -> None:
         self._last_mark = None

@@ -17,12 +17,12 @@ Black, white dots, one red. A sibling of [Demon's Shot](https://github.com/Nebel
 | | | |
 |---|---|:---:|
 | **Bar** | launcher, workspaces, clock, tray | |
-| **Home** | clock, greeting, widgets (cava as a round Glyph Matrix), dot grid | |
+| **Home** | clock, greeting, 3×3 bento widgets (cava as a round Glyph Matrix), dot grid | |
 | **Glyph** | screen edges as OSD: volume, brightness, notifications, progress | |
 | **Launcher** | apps, style, tray, calculator | `Super` |
 | **Quick** | quick settings, game mode, media, notifications; also opens from the right edge | `Super` `A` |
 | **Deck** | dashboard from the bottom edge | `Super` `Space` |
-| **Prefs** | settings with type-to-search, bar/home/deck layout, Lucent glass, notifications, region, default apps, audio | `Super` `I` |
+| **Prefs** | settings with type-to-search, bar / 3×3 home bento / deck layout, Lucent glass, notifications, region, default apps, audio | `Super` `I` |
 | **Shot** | screenshots, editor, recording | `Print` |
 | **Clip** | clipboard history | `Super` `V` |
 | **Note** | quick notes: markdown files in Documents/Notes, search, history, autosave, per-note reminders, trash via `gio` or `trash-put` | `Super` `T` |
@@ -77,7 +77,7 @@ or looks up your IP at ipinfo.io.
 | `quickshell/rice/` | `~/.config/quickshell/rice`, `~/.local/bin/rice` |
 | `quickshell/glyph/term/` | `starship.toml` `fastfetch/` `btop/` `cava/` `gtk-*/gtk.css` `qtengine.colors` in `~/.config` (with a Style colour — copies in `~/.local/state/rice/glyph`; edit `term/`) |
 | `kitty/` `qtengine/` | `~/.config/…` |
-| `fish/` | `~/.config/fish` |
+| `fish/config.fish`, `fish/functions/fish_greeting.fish` | `~/.config/fish/…` |
 | `fonts/` | `~/.local/share/fonts/glyph` |
 | `sddm/glyph/` | copied to `/usr/share/sddm/themes/glyph` (the `sddm` user can't read your home), set in `/etc/sddm.conf.d/zz-glyph.conf`; to undo, delete both |
 
@@ -108,7 +108,7 @@ hl.bind("SUPER + G", hl.dsp.global("shell:game"))  -- game mode has no key by de
 | | |
 |---|---|
 | **Shell** | `quickshell` 0.3.1+ (Qt 6.9+) · `hyprland` 0.56+ · `hypridle` · `hyprsunset` · `xdg-desktop-portal-hyprland` · `jq` · `curl` · `python3` · `python-gobject` · `libqalculate` · `glib2` (`gio`) · `gtk-launch` (GTK 3) |
-| **System** | `sddm` 0.21+ (Qt 6 greeter) · `networkmanager` · `bluez` · `blueman` (Bluetooth pairing agent) · `pipewire` · `pipewire-pulse` · `pipewire-alsa` · `wireplumber` · `upower` · `power-profiles-daemon` · `brightnessctl` · `libnotify` · `playerctl` · `polkit-gnome` · `gnome-keyring` · `geoclue` |
+| **System** | `sddm` 0.21+ (Qt 6 greeter) · `networkmanager` · `bluez` · `blueman` (Bluetooth pairing agent) · `pipewire` · `pipewire-pulse` · `pipewire-alsa` · `wireplumber` · `upower` · `power-profiles-daemon` · `brightnessctl` · `libnotify` · `playerctl` · `polkit-gnome` · `gnome-keyring` |
 | **Mirror** | `qt6-multimedia` with a backend (e.g. `qt6-multimedia-ffmpeg` on Arch). Only loaded when opened. |
 | **Capture** | `grim` · `slurp` · `imagemagick` · `libvips` · `gpu-screen-recorder` · `cliphist` · `wl-clipboard` |
 | **Terminal** | `kitty` · `fish` · `starship` · `fastfetch` · `btop` · `cava` · `eza` · `zoxide` · `direnv` |
@@ -116,7 +116,7 @@ hl.bind("SUPER + G", hl.dsp.global("shell:game"))  -- game mode has no key by de
 | **Optional** | `clash-verge-rev` · `nvidia-utils` · `ydotool` · `hyprpicker` · `swappy` · `trash-cli` |
 
 From the AUR only `qtengine`, `darkly`, Bibata and Zen, plus Spicetify and Clash Verge if picked; all optional. The VPN panel expects Clash Verge in English.
-NixOS: change the `/usr/lib` agent paths in `hypr/hyprland/execs.lua` and the Papirus path in `quickshell/rice/rice`.
+NixOS: check the polkit agent path in `hypr/hyprland/execs.lua` (`/usr/lib` and `/usr/libexec` are probed) and the Papirus path in `quickshell/rice/rice`.
 
 <div align="center"><img src="assets/divider-dots.svg" width="720" alt=""></div>
 

@@ -8,7 +8,8 @@ hl.config({
         disable_hyprland_logo        = true,
         disable_splash_rendering     = true,
         force_default_wallpaper      = 0,
-        vrr                          = 2,
+        -- VRR выключен по умолчанию: на части внешних HDMI-мониторов включение в fullscreen рвёт линк и гасит экран
+        vrr                          = 0,
 
         on_focus_under_fullscreen    = 2,
         allow_session_lock_restore   = true,

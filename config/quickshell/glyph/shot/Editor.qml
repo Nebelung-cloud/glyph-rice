@@ -134,7 +134,6 @@ Scope {
                         visible: !!root.live
                         m: root.live
                         src: img
-                        liveDrag: true
                     }
 
                     TextInput {
@@ -307,7 +306,6 @@ Scope {
         id: mk
         property var m
         property Item src // снимок для blur: id файла внутрь inline-компонента не видны
-        property bool liveDrag: false
         readonly property string kind: m?.k ?? ""
         readonly property real x0: m ? Math.min(m.x1 ?? 0, m.x2 ?? 0) : 0
         readonly property real y0: m ? Math.min(m.y1 ?? 0, m.y2 ?? 0) : 0
@@ -394,6 +392,7 @@ Scope {
                 textureSize: Qt.size(Math.max(1, Math.ceil(mk.w0 / px)), Math.max(1, Math.ceil(mk.h0 / px)))
                 smooth: false
                 Component.onCompleted: if (visible) scheduleUpdate()
+                onSourceItemChanged: if (sourceItem) scheduleUpdate()
                 onSourceRectChanged: if (visible) scheduleUpdate()
                 onTextureSizeChanged: if (visible) scheduleUpdate()
             }

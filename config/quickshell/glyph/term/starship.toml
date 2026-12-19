@@ -5,7 +5,7 @@
 # ~/.config/starship.toml ссылается сюда, пока жив glyph (rice).
 
 add_newline = false
-command_timeout = 200
+command_timeout = 500
 scan_timeout = 15
 continuation_prompt = "[○](bright-black) "
 

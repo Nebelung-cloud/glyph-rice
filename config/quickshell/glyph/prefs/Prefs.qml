@@ -69,7 +69,7 @@ PanelWindow {
     readonly property var names: Quickshell.screens.map(s => s.name)
     readonly property string mon: names.includes(pickMon) ? pickMon : names[0] ?? ""
     readonly property bool multi: names.length > 1
-    onMonChanged: home.curId = "" // у другого экрана свой набор — выбор с прошлого мимо
+    onMonChanged: { if (home.dragging) home.cancelDrag(); home.curId = ""; } // у другого экрана свой набор — выбор с прошлого мимо
 
     // ---- списки id в Theme.state: виджеты дома, секции deck, трей бара. Правим копию — JsonAdapter пишет файл на присваивание.
     // Все возвращают новый курсор. Виджеты — экрана mon: экранов несколько — правка даёт ему свой набор, пока не правили — общий ----
@@ -112,8 +112,10 @@ PanelWindow {
         edit(key, b => b.splice(at, 0, w));
         return at;
     }
-    // 2D-правка виджетов дома: сохраняет координаты (row, col) остальных виджетов
+    // 2D-правка виджетов дома: сохраняет координаты (row, col) остальных виджетов; без реальных изменений не пишем и не форкаем экран
     function setWidgets(next) {
+        const cur = list("widgets");
+        if (next.length === cur.length && next.every((v, i) => v === cur[i])) return;
         if (multi || Theme.own(mon)?.widgets) Theme.setScr(mon, "widgets", next);
         else Theme.state.widgets = next;
     }
@@ -126,9 +128,6 @@ PanelWindow {
         if (e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace) return cut(key, cur);
         return -1;
     }
-    // укладка бенто 3×3 (общая с Home.qml, через bento.js)
-    function pack(ids) { return Bento.pack(ids, Theme.kinds).cells; }
-
     SystemClock { id: clock; enabled: root.visible; precision: SystemClock.Minutes }
     readonly property string hello: { const h = clock.date.getHours(); return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }
     readonly property string who: (Theme.state.name || Quickshell.env("USER")).replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -136,11 +135,11 @@ PanelWindow {
     // имя и подпись текущего шелла — из его rice.json (тот же, что рисует приложение Rice)
     property var meta: ({})
     FileView { path: Quickshell.shellPath("rice.json"); onLoaded: try { root.meta = JSON.parse(text()); } catch (e) {} }
-    // «switch shell» — читаем только при визите во вкладку SHELL (а не при каждом Super+I)
+    // «switch shell» — читаем при визите во вкладку SHELL или открытии поиска настроек
     property int shells: 1
     property bool shellsRead: false
     Process {
-        running: root.visible && root.sel === 14 && !root.shellsRead
+        running: root.visible && (root.sel === 14 || search.visible) && !root.shellsRead
         command: [Quickshell.shellPath("../rice/rice"), "list"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -359,6 +358,11 @@ PanelWindow {
                     height: 536
                     activeFocusOnTab: true
                     Keys.onPressed: e => {
+                        if (home.dragging) {
+                            if (e.key === Qt.Key_Escape) home.cancelDrag();
+                            e.accepted = true;
+                            return;
+                        }
                         const shift = !!(e.modifiers & Qt.ShiftModifier);
                         const id = home.activeId;
                         if (shift && (e.key === Qt.Key_Left || e.key === Qt.Key_Right || e.key === Qt.Key_Up || e.key === Qt.Key_Down)) {
@@ -406,17 +410,32 @@ PanelWindow {
                         readonly property int tSpan: active ? (home.dragPreview.span ?? 1) : 1
                         readonly property bool round: active && root.rounds.includes(home.dragId)
                         readonly property bool displaces: active && (home.dragPreview.displaced?.length ?? 0) > 0
+                        property bool ready: false
+                        onActiveChanged: {
+                            if (active) {
+                                x = home.dragPreview.col * 184;
+                                y = home.dragPreview.row * 184;
+                                ready = true;
+                            } else ready = false;
+                        }
+                        Connections {
+                            target: home
+                            function onDragPreviewChanged() {
+                                if (dropTarget.active) {
+                                    dropTarget.x = home.dragPreview.col * 184;
+                                    dropTarget.y = home.dragPreview.row * 184;
+                                }
+                            }
+                        }
                         visible: active
                         z: 2
-                        x: active ? home.dragPreview.col * 184 : 0
-                        y: active ? home.dragPreview.row * 184 : 0
                         width: tSpan * 168 + (tSpan - 1) * 16
                         height: 168
                         radius: round ? 84 : Theme.corner(168 * 0.18)
                         color: Theme.fade(displaces ? Theme.accent : Theme.fg, 0.08)
                         border { width: 2; color: displaces ? Theme.accent : Theme.fg }
-                        Behavior on x { enabled: Rules.moving && dropTarget.visible; NumberAnimation { duration: 140; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
-                        Behavior on y { enabled: Rules.moving && dropTarget.visible; NumberAnimation { duration: 140; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Behavior on x { enabled: Rules.moving && dropTarget.ready; NumberAnimation { duration: 140; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Behavior on y { enabled: Rules.moving && dropTarget.ready; NumberAnimation { duration: 140; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
                     }
                     Repeater {
                         model: home.placed
@@ -1110,7 +1129,7 @@ PanelWindow {
             id: tint
             k: 4
             searchAliases: "цвета стиль"
-            readonly property var styleList: root.visible && (tint.visible || search.open) ? Theme.buildStyles() : []
+            readonly property var styleList: root.visible && (tint.visible || search.visible) ? Theme.buildStyles() : []
             searchItems: {
                 const items = [
                     ["Color source", colorSource, "nothing wallpaper palette material you цвет палитра"],
@@ -1781,7 +1800,7 @@ PanelWindow {
                     text: root.icons[home.dragId] ?? "?"
                     font.pixelSize: 44
                     color: dragProxy.removing ? Theme.accent : Theme.fg
-                    layer.enabled: true
+                    layer.enabled: !dragProxy.removing
                     layer.effect: Dm { step: 3 }
                 }
                 Lb {
@@ -1917,7 +1936,7 @@ PanelWindow {
                 text: root.icons[tile.modelData.id] ?? "?"
                 font.pixelSize: tile.cell * (tile.cell > 100 ? 0.26 : 0.28)
                 color: tile.willDisplace ? Theme.accent : tile.hot ? Theme.ink : tile.modelData.fits ? Theme.fg : Theme.grey
-                layer.enabled: true
+                layer.enabled: !tile.willDisplace
                 layer.effect: Dm { step: tile.cell > 100 ? 3 : 2 }
             }
             Lb {

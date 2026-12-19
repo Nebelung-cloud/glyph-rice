@@ -40,6 +40,7 @@ Singleton {
             if (root.pendingRaw >= 0 && root.devName) {
                 const raw = root.pendingRaw;
                 root.pendingRaw = -1;
+                sync.restart();
                 setter.exec(["brightnessctl", "-q", "-d", root.devName, "set", String(raw)]);
             }
         }
@@ -50,7 +51,7 @@ Singleton {
         set(Math.pow(Math.max(0, Math.min(steps, Math.round(Math.pow(value, 0.25) * steps) + d)) / steps, 4));
         moved();
     }
-    Timer { id: sync; interval: 300; onTriggered: root.read() }
+    Timer { id: sync; interval: 300; onTriggered: if (!setter.running) root.read() }
     GlobalShortcut { appid: "shell"; name: "briUp"; description: "brightness +"; onPressed: root.step(1) }
     GlobalShortcut { appid: "shell"; name: "briDown"; description: "brightness −"; onPressed: root.step(-1) }
 

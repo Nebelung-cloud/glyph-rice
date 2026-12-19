@@ -123,8 +123,9 @@ Singleton {
         preload: false
         watchChanges: true
         printErrors: false
-        onFileChanged: root.refreshRec()
+        onFileChanged: recDebounce.restart()
     }
+    Timer { id: recDebounce; interval: 180; onTriggered: root.refreshRec() }
     Process {
         id: recPoll
         running: true
@@ -152,19 +153,27 @@ Singleton {
         const a = ["", "default_output", "default_input", "default_output|default_input"][st.recAudio];
         return `-f ${st.recFps} -q ${["medium", "high", "very_high", "ultra"][st.recQuality]} -cursor ${st.recCursor ? "yes" : "no"}` + (a ? ` -a "${a}"` : "");
     }
-    // второй раз — стоп. Область — slurp; отменили выбор — gsr не стартует, rec поправит recPoll
+    // второй раз — стоп. Область — slurp; отменили выбор — gsr не стартует, rec остаётся false до реального старта
     function toggleRec() {
-        const pick = Theme.state.recArea
+        const area = !!Theme.state.recArea;
+        const mon = Hyprland.focusedMonitor?.name ?? "screen";
+        const pick = area
             ? `r="$(slurp -f %wx%h+%x+%y)" || exit 0; set -- -w region -region "$r"`
-            : `set -- -w ${Hyprland.focusedMonitor?.name ?? "screen"}`;
-        const m = recMarker;
-        sh(`d="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$d"; `
-            + `if pkill -INT -f '${recPattern}'; then : > "${m}"; exit; fi; `
+            : `set -- -w "$3"`;
+        Quickshell.execDetached(["sh", "-c",
+            `d="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$d"; `
+            + `if pkill -INT -f "$2"; then i=0; while pgrep -f "$2" >/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done; : > "$1"; exit; fi; `
             + `command -v gpu-screen-recorder >/dev/null || { notify-send -a Glyph "Recording" "gpu-screen-recorder not installed"; exit 1; }; `
             + `${pick}; `
-            + `gpu-screen-recorder "$@" ${recArgs()} -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & : > "${m}"; wait; : > "${m}"`);
-        rec = !rec;
-        recSyncT.restart();
+            + `gpu-screen-recorder "$@" ${recArgs()} -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & sleep 0.15; : > "$1"; wait; : > "$1"`,
+            "sh", recMarker, recPattern, mon]);
+        if (rec) {
+            rec = false;
+            recSyncT.stop();
+        } else if (!area) {
+            rec = true;
+            recSyncT.restart();
+        }
     }
     Timer { id: recSyncT; interval: 600; onTriggered: root.refreshRec() }
     function toggleNight() { Rules.store.night = !night; Rules.night(); }

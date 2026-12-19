@@ -126,7 +126,7 @@ function sortPlaced(list) {
 function place(ids, kinds, dragId, targetRow, targetCol) {
     const cur = pack(ids, kinds);
     const span = kinds[dragId];
-    if (!span) return { placed: cur.placed, off: cur.off, displaced: [], moved: [], ids: ids.slice(), label: "", row: 0, col: 0, span: 1 };
+    if (!span) return { placed: cur.placed, off: cur.off, displaced: [], moved: [], ids: (ids ?? []).slice(), label: "", row: 0, col: 0, span: 1 };
 
     const tRow = Math.max(0, Math.min(2, targetRow));
     const tCol = Math.max(0, Math.min(3 - span, targetCol));

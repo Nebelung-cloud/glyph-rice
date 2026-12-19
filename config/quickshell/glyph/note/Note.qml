@@ -25,7 +25,7 @@ PanelWindow {
     property bool failed: false
 
     property var reminders: null
-    readonly property bool busy: !!job || !!transition || lister.running || clipboard.running || autosave.running
+    readonly property bool busy: !!job || !!transition || lister.running || clipboard.running || autosave.running || failed || (booted && ed.text !== savedText)
 
     readonly property var view: {
         if (listedQuery !== query || !notes.length) return [];
@@ -55,7 +55,7 @@ PanelWindow {
     property bool reminderMenuOpen: false
 
     // используем общий NoteReminders из shell.qml (живёт вне LazyLoader), если не передан — локальный fallback
-    NoteReminders { id: localReminders; directory: root.dir; active: !root.reminders && root.visible }
+    NoteReminders { id: localReminders; enabled: !root.reminders; directory: root.dir; active: !root.reminders && root.visible }
     readonly property var rem: reminders ?? localReminders
     readonly property bool reminderPending: rem.pending(cur)
     Binding { target: root.reminders; property: "active"; value: root.visible; when: !!root.reminders }
@@ -325,20 +325,6 @@ PanelWindow {
         const d = new Date(ts * 1000), now = new Date();
         return d.toDateString() === now.toDateString()
             ? Qt.formatDateTime(d, "HH:mm") : Qt.formatDateTime(d, "dd.MM HH:mm");
-    }
-
-    function bucket(ts) {
-        const date = new Date(ts * 1000);
-        const cutoff = new Date();
-        cutoff.setHours(0, 0, 0, 0);
-        if (date >= cutoff) return "today";
-        cutoff.setDate(cutoff.getDate() - 1);
-        if (date >= cutoff) return "yesterday";
-        cutoff.setDate(cutoff.getDate() - 6);
-        if (date >= cutoff) return "last week";
-        cutoff.setDate(cutoff.getDate() - 23);
-        if (date >= cutoff) return "last month";
-        return ">30 days";
     }
 
     onDrawerChanged: {

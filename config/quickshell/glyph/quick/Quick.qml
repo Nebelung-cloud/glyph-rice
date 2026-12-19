@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
+import Quickshell.Hyprland
 import Quickshell.Networking
 import Quickshell.Services.Notifications
 import Quickshell.Wayland
@@ -25,10 +26,11 @@ PanelWindow {
     property bool entered: false
     readonly property bool pointerHere: seen.hovered || keep.hovered || edge.hovered
     onPointerHereChanged: if (shown && pointerHere) entered = true
-    readonly property bool dragging: briSl.dragging || volSl.dragging || bodyScroll.dragging
+    readonly property bool dragging: briSl.dragging || volSl.dragging || bodyScroll.dragging || notes.dragging || !!(pickerLoader.item?.dragging)
     readonly property bool typing: !!(pickerLoader.item?.ask)
-    function open() { peeked = false; shown = true; }
-    function toggle() { peeked = false; shown = !shown; }
+    function focusScreen() { return Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? null; }
+    function open() { screen = focusScreen(); peeked = false; shown = true; }
+    function toggle() { if (!shown) screen = focusScreen(); peeked = false; shown = !shown; }
     function close() { shown = false; }
     function peek(targetScreen) {
         if (shown) return;
@@ -38,10 +40,14 @@ PanelWindow {
     }
     // открытый список: "wifi" | "bt" — под пилюлями (Picker), "rec" — под плитками (Rec), "" — ничего
     property string pick: ""
-    onShownChanged: if (shown) { entered = pointerHere; Sys.earRun([]); Sys.refreshStatus(); } else { entered = false; pick = ""; bodyScroll.contentY = 0; }
-    onPickChanged: if (pick === "") bodyScroll.contentY = 0
+    onShownChanged: if (shown) { entered = pointerHere; shrinkHold.stop(); Sys.earRun([]); Sys.refreshStatus(); } else { entered = false; shrinkHold.stop(); pick = ""; bodyScroll.contentY = 0; }
+    onPickChanged: bodyScroll.contentY = 0
+    // при сворачивании Picker/Rec/уведомлений панель уезжает вниз из-под курсора — даём паузу, чтобы не закрыть peek сразу
+    Timer { id: shrinkHold; interval: Theme.t + 300 }
     // курсор 500мс вне панели и полосы Hot — закрываем (пока не тянут слайдер/список и не вводят пароль Wi-Fi)
-    Timer { interval: 500; running: root.shown && root.peeked && root.entered && !keep.hovered && !edge.hovered && !root.dragging && !root.typing; onTriggered: root.close() }
+    Timer { interval: 500; running: root.shown && root.peeked && root.entered && !keep.hovered && !edge.hovered && !root.dragging && !root.typing && !shrinkHold.running; onTriggered: root.close() }
+    // страховка на мультимониторе: если курсор ушёл на другой экран до маппинга окна, wl_pointer.enter не придёт
+    Timer { interval: 900; running: root.shown && root.peeked && !root.entered && !root.dragging && !root.typing; onTriggered: root.close() }
 
     property real t: shown ? 1 : 0
     Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
@@ -91,9 +97,14 @@ PanelWindow {
                 id: panel
                 readonly property real maxH: Math.max(200, stage.height - root.topClear - 28)
                 readonly property real bodyMax: Math.max(0, maxH - 44 - header.height - 16)
+                property real _lastH: 0
                 anchors { right: parent.right; rightMargin: 14 - 24 * (1 - root.t); bottom: parent.bottom; bottomMargin: 14 }
                 width: 470
                 height: Math.min(maxH, header.height + 16 + col.height + 44)
+                onHeightChanged: {
+                    if (height < _lastH && root.shown && root.peeked && root.entered) shrinkHold.restart();
+                    _lastH = height;
+                }
                 opacity: root.t
                 radius: Theme.corner(36)
                 color: quickGlass.ready ? "transparent" : Theme.surf("quick", false)
@@ -145,6 +156,12 @@ PanelWindow {
                     clip: contentHeight > height
                     interactive: contentHeight > height
                     boundsBehavior: Flickable.StopAtBounds
+                    function clampScroll() {
+                        const m = Math.max(0, contentHeight - height);
+                        if (contentY > m) contentY = m;
+                    }
+                    onContentHeightChanged: clampScroll()
+                    onHeightChanged: clampScroll()
 
                     Column {
                         id: col
@@ -181,8 +198,12 @@ PanelWindow {
                         Item {
                             id: pickerWrap
                             readonly property bool open: root.pick === "wifi" || root.pick === "bt"
-                            readonly property real pickerMax: !open ? 0 : Math.max(0, panel.bodyMax - 16 - pills.height
-                                - col.children.filter(c => c.visible && c !== netSection && c !== notes).reduce((s, c) => s + c.height + col.spacing, 0))
+                            readonly property real otherH: col.children
+                                .filter(c => c.visible && c !== netSection && c !== notes)
+                                .reduce((s, c) => s + (c === tileSection ? Math.max(0, c.height - recWrap.height) : c.height) + col.spacing, 0)
+                            readonly property real pickerMax: !open ? 0
+                                : Math.max(Math.min(260, Math.max(0, panel.bodyMax - 16 - pills.height)),
+                                           panel.bodyMax - 16 - pills.height - otherH)
                             width: parent.width
                             height: open ? (pickerLoader.item?.height ?? 0) + 16 : 0
                             Behavior on height { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
@@ -399,7 +420,7 @@ PanelWindow {
                     ListView {
                         id: notes
                         width: parent.width
-                        height: Math.max(0, Math.min(shown, panel.bodyMax - y))
+                        height: Math.max(0, Math.min(shown, Math.max(Math.min(220, panel.bodyMax), panel.bodyMax - y)))
                         visible: shown > 0
                         property real shown: contentHeight
                         Behavior on shown { enabled: Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }

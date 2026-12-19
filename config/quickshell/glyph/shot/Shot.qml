@@ -41,7 +41,7 @@ Scope {
 
     // для LazyPanel в shell.qml: держим Shot живым пока идёт захват, виден прицел, вспышка/карточка или редактор
     property bool firing: false
-    readonly property bool visible: aim.visible || fired.visible || !!editorLoader.item?.visible || freeze.running || take.running || firing
+    readonly property bool visible: aim.visible || fired.visible || root.editorActive || !!editorLoader.item?.visible || freeze.running || take.running || firing
 
     function clearFrozen() {
         if (aim.visible || take.running || firing || !frozen) return;
@@ -78,12 +78,12 @@ Scope {
         aim.snap = true;
         aim.shown = false;
         if (shotRec) {
-            const g = full ? `-w ${scr.name}` : `-w region -region ${w}x${h}+${x}+${y}`;
-            const m = Sys.recMarker;
+            const g = full ? `-w "$2"` : `-w region -region ${w}x${h}+${x}+${y}`;
             Quickshell.execDetached(["sh", "-c", `command -v gpu-screen-recorder >/dev/null || { notify-send -a "shot · rec" "Recording unavailable" "gpu-screen-recorder not installed"; exit 1; }; `
                 + `sleep ${delays[delay]}; d="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"; mkdir -p "$d"; `
                 + `notify-send -a "shot · rec" "Recording." "ctrl+alt+r — stop"; `
-                + `gpu-screen-recorder ${g} ${Sys.recArgs()} -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & : > "${m}"; wait; : > "${m}"`]);
+                + `gpu-screen-recorder ${g} ${Sys.recArgs()} -o "$d/rec-$(date +%F_%H-%M-%S).mp4" & sleep 0.15; : > "$1"; wait; : > "$1"`,
+                "sh", Sys.recMarker, scr.name]);
             firing = false;
             clearFrozen();
             return fx.restart();
@@ -474,9 +474,10 @@ Scope {
                 TapHandler {
                     onTapped: {
                         fx.stop();
-                        fired.visible = false;
+                        const existed = !!editorLoader.item;
                         root.editorActive = true;
-                        if (editorLoader.item) editorLoader.item.open(root.shot, root.scr);
+                        fired.visible = false;
+                        if (existed) editorLoader.item.open(root.shot, root.scr);
                     }
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }

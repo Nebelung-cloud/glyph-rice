@@ -177,8 +177,8 @@ Singleton {
         if (!store.main && first) store.main = first;
         const ms = mons.filter(m => m.name === mon.name || out(m)).sort((a, b) => (b.name === mon.name) - (a.name === mon.name));
         if (!ms.length) return;
-        // уже совпадают с правилами — не мигаем экраном и не делаем лишние hyprctl eval + reread
-        if (!force && ms.every(monitorMatches)) return;
+        // уже совпадают с правилами — не мигаем экраном и не делаем лишние hyprctl eval + reread, но стыки проверяем
+        if (!force && ms.every(monitorMatches)) { settle(); return; }
         hypr(ms.map(rule).join("\n"));
         monReread.restart();
     }
@@ -293,8 +293,12 @@ Singleton {
         command: ["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "CanSuspendThenHibernate"]
         stdout: StdioCollector {
             onStreamFinished: {
-                root.canHibernate = text.includes('"yes"');
-                root.finishHibernate();
+                const ok = text.includes('"yes"');
+                const changed = ok !== root.canHibernate;
+                root.canHibernate = ok;
+                if (root.hibernateChecked) {
+                    if (changed && root.store.hibernate) root.idle();
+                } else root.finishHibernate();
             }
         }
         onExited: Qt.callLater(root.finishHibernate)
