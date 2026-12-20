@@ -32,6 +32,7 @@ Black, white dots, one red. A sibling of [Demon's Shot](https://github.com/Nebel
 | **VPN** | Clash Verge panel | `Super` `P` |
 | **Cal** | calendar, focus timer | click the clock |
 | **Buds** | Nothing / CMF earbuds and headphones: battery, model-specific ANC | |
+| **GitHub** | the last 26 weeks of contributions as a dot grid, click for the full year — public and private | add it in Prefs → GitHub |
 | **Power** | power menu | `Super` `Esc` |
 | **Lock** | lock screen | `Super` `L` |
 | **Login** | SDDM theme: sessions on a camera dial, a Glyph tachometer that fills as you type, a staged power-on | `←` `→` |
@@ -69,6 +70,23 @@ gifs for the home cat tile from `~/Pictures/Gifs` (pick one in prefs → home, o
 Weather (home, deck, lock) comes from Open-Meteo. Choose a city in **Prefs → Region → Weather location**.
 Automatic location uses `DEMONSHOT_LATLON` when set, e.g. `hl.env("DEMONSHOT_LATLON", "52.52,13.40")` in `user.lua`,
 or looks up your IP at ipinfo.io.
+
+The GitHub contribution widget reads your profile through the GraphQL API once an hour. Give it a token
+(never commit it) in **Prefs → GitHub**: paste it, press **connect & show**, and Glyph saves it to
+`~/.config/glyph/github-token` (mode 600) and adds the widget to Home. You can also set `GITHUB_TOKEN`
+or create the file yourself:
+
+```sh
+mkdir -p ~/.config/glyph && chmod 700 ~/.config/glyph
+printf '%s
+' "$(gh auth token)" > ~/.config/glyph/github-token && chmod 600 ~/.config/glyph/github-token
+```
+
+Private contributions show up only with GitHub's Settings → Profile → “Include private contributions on
+my profile” enabled; the widget then counts them in the daily grid and the period total. The grid shows
+the last 26 weeks so the dots stay readable; click it to switch to the full year, and click again to go
+back. Without a token (or offline) it says so instead of showing an empty grid. Toggle the widget in
+Prefs → GitHub or Prefs → Home.
 
 | `config/` | goes to |
 |---|---|
