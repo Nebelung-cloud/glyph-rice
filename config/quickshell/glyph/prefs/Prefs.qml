@@ -21,17 +21,17 @@ PanelWindow {
 
     property int sel: 0
     signal wallRequested // обои — свой экран (wall/Walls), его открывает shell.qml
-    readonly property var sections: ["HOME", "DECK", "BAR", "LOOK", "STYLE", "WINDOWS", "DISPLAY", "AUDIO", "POWER", "INPUT", "REGION", "APPS", "NOTIFICATIONS", "IDLE", "SHELL"]
+    readonly property var sections: ["HOME", "DECK", "BAR", "LOOK", "STYLE", "WINDOWS", "DISPLAY", "AUDIO", "POWER", "INPUT", "REGION", "APPS", "NOTIFICATIONS", "IDLE", "GITHUB", "SHELL"]
     readonly property string moves: "shift ←→ move · ↵ swap · del drop · drag"
     readonly property string homeMoves: "drag to place or remove · shift arrows · ↵ swap · del"
     readonly property string rings: "drag round the rings · scroll"
-    readonly property var hints: [homeMoves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "", "↵ or click selects an app", "", "drag the marks", ""]
+    readonly property var hints: [homeMoves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "", "↵ or click selects an app", "", "drag the marks", "", ""]
     readonly property var r: Rules.store
 
     // глифы видов дома, секций deck и трея бара
     readonly property var icons: ({
         weather: "\u{F0595}", calendar: "\u{F00ED}", cpu: "\u{F061A}", ram: "\u{F035B}", gpu: "\u{F08AE}", disk: "\u{F02CA}",
-        battery: "\u{F0079}", buds: "\u{F02CB}", player: "\u{F040A}", system: "\u{F0128}", cat: "\u{F011B}", cava: "\u{F0EA2}",
+        battery: "\u{F0079}", buds: "\u{F02CB}", player: "\u{F040A}", system: "\u{F0128}", github: "\u{F09B}", cat: "\u{F011B}", cava: "\u{F0EA2}",
         clock: "\u{F0150}", perf: "\u{F04C5}", net: "\u{F05A9}", media: "\u{F075A}",
         layout: "\u{F030C}", wifi: "\u{F05A9}", bluetooth: "\u{F00AF}", sound: "\u{F057E}", notes: "\u{F009A}",
         mode: "\u{F04C5}", power: "\u{F0425}"
@@ -119,6 +119,23 @@ PanelWindow {
         if (multi || Theme.own(mon)?.widgets) Theme.setScr(mon, "widgets", next);
         else Theme.state.widgets = next;
     }
+    // GitHub: add/remove the home widget and save a token from Prefs, then let the service reload.
+    function setWidget(id, on) {
+        const a = root.list("widgets");
+        if (on === a.includes(id)) return;
+        const res = on ? Bento.add(a, Theme.kinds, id) : Bento.remove(a, Theme.kinds, id);
+        root.setWidgets(res.ids);
+    }
+    function connectGithub(t) {
+        const s = (t || "").trim();
+        if (s !== "") GitHub.saveToken(s);
+        root.setWidget("github", true);
+    }
+    function ghNote(n) {
+        return ({ "add token": "no token yet", loading: "connecting…", saving: "saving…", removing: "removing…",
+                  offline: "offline", "check token": "token rejected", "bad reply": "bad reply",
+                  "api error": "GitHub error", "no data": "no data", "save failed": "could not save" })[n] || n || "no token";
+    }
     // клавиши списка в фокусе: ←→ выбрать, shift ←→ переставить, ↵/пробел — сменить вид, del — убрать. -1 — клавиша не наша
     function nav(e, key, cur, all) {
         const n = list(key).length, d = e.key === Qt.Key_Left ? -1 : e.key === Qt.Key_Right ? 1 : 0;
@@ -139,7 +156,7 @@ PanelWindow {
     property int shells: 1
     property bool shellsRead: false
     Process {
-        running: root.visible && (root.sel === 14 || search.visible) && !root.shellsRead
+        running: root.visible && (root.sel === 15 || search.visible) && !root.shellsRead
         command: [Quickshell.shellPath("../rice/rice"), "list"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -1724,9 +1741,170 @@ PanelWindow {
             }
         }
 
+        // ---- GITHUB: token + one-click home widget ----
+        Page {
+            id: github
+            k: 14
+            searchAliases: "github token contributions graph"
+            searchItems: [
+                ["GitHub token", () => ghToken.forceActiveFocus(), "github token contributions connect"],
+                ["GitHub home widget", () => ghHome.forceActiveFocus(), "github graph home widget"]
+            ]
+            caption: `github · ${GitHub.ready ? "connected as " + GitHub.login : root.ghNote(GitHub.note)}`
+                + ` · ${GitHub.fromEnv ? "environment token" : "token file"}`
+
+            readonly property bool homeOn: root.list("widgets").includes("github")
+            readonly property bool fits: (Theme.packWidgets(root.list("widgets")).find(c => c.id === "github")?.fits ?? false)
+
+            Row {
+                spacing: 40
+
+                Column {
+                    width: 720
+                    spacing: 20
+
+                    Row {
+                        spacing: 24
+                        Icon { anchors.verticalCenter: parent.verticalCenter; text: "\u{F09B}"; font.pixelSize: 64 }
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            Lb { text: "github contributions"; px: 12 }
+                            Num { text: GitHub.ready ? GitHub.total : "—"; font.pixelSize: 120 }
+                            Lb { text: GitHub.ready ? "this year" : root.ghNote(GitHub.note); px: 12 }
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 72
+                        radius: Theme.corner(36)
+                        color: Theme.s2
+                        border { width: ghToken.activeFocus ? 1 : 0; color: Theme.fg }
+                        Lb {
+                            id: ghTokenL
+                            x: 26
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "token"
+                            color: ghToken.activeFocus ? Theme.fg : Theme.grey
+                        }
+                        TextInput {
+                            id: ghToken
+                            anchors { left: ghTokenL.right; leftMargin: 18; right: ghShow.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                            echoMode: TextInput.Password
+                            activeFocusOnTab: true
+                            font { family: Theme.ui; pixelSize: 24 }
+                            color: Theme.fg
+                            selectionColor: Theme.s3
+                            clip: true
+                            cursorDelegate: Rectangle {
+                                width: 2
+                                color: ghToken.activeFocus ? Theme.accent : "transparent"
+                                Timer { running: ghToken.activeFocus; interval: 500; repeat: true; onTriggered: parent.opacity = 1 - parent.opacity }
+                            }
+                            Text {
+                                visible: !ghToken.text
+                                text: GitHub.token ? "saved · paste a new token to replace" : "ghp_… or github_pat_…"
+                                font: ghToken.font
+                                color: Theme.mute
+                            }
+                            Keys.onPressed: e => {
+                                if (e.key === Qt.Key_Up || e.key === Qt.Key_Down) root.go(root.sel + (e.key === Qt.Key_Up ? -1 : 1));
+                                else if (e.key === Qt.Key_Escape) stage.forceActiveFocus();
+                                else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
+                                    root.connectGithub(ghToken.text);
+                                    ghToken.text = "";
+                                } else return;
+                                e.accepted = true;
+                            }
+                        }
+                        Lb {
+                            id: ghShow
+                            anchors { right: parent.right; rightMargin: 22; verticalCenter: parent.verticalCenter }
+                            text: ghToken.echoMode === TextInput.Password ? "show" : "hide"
+                            px: 9
+                            color: ghShowHover.hovered ? Theme.fg : Theme.grey
+                            TapHandler { onTapped: ghToken.echoMode = ghToken.echoMode === TextInput.Password ? TextInput.Normal : TextInput.Password }
+                            HoverHandler { id: ghShowHover; cursorShape: Qt.PointingHandCursor }
+                        }
+                    }
+
+                    Row {
+                        spacing: 16
+                        Act {
+                            icon: "\u{F0C1}"
+                            text: "connect & show"
+                            onHit: {
+                                root.connectGithub(ghToken.text);
+                                ghToken.text = "";
+                            }
+                        }
+                        Act {
+                            icon: "\u{F0E2}"
+                            text: "clear token"
+                            onHit: {
+                                GitHub.clearToken();
+                                ghToken.text = "";
+                            }
+                        }
+                        Toggle {
+                            id: ghHome
+                            width: 220
+                            text: "home widget"
+                            on: github.homeOn
+                            onFlip: root.setWidget("github", !github.homeOn)
+                        }
+                    }
+
+                    Row {
+                        spacing: 24
+                        Lb { text: "saved in ~/.config/glyph/github-token · 600"; px: 9 }
+                        Lb {
+                            text: "create a token"
+                            px: 9
+                            color: ghCreateHover.hovered ? Theme.fg : Theme.grey
+                            TapHandler { onTapped: Qt.openUrlExternally("https://github.com/settings/tokens/new?description=glyph-rice&scopes=read:user") }
+                            HoverHandler { id: ghCreateHover; cursorShape: Qt.PointingHandCursor }
+                        }
+                    }
+                    Lb {
+                        visible: github.homeOn && !github.fits
+                        text: "home is full · drag the github tile in Home"
+                        px: 10
+                        color: Theme.accent
+                    }
+                }
+
+                Column {
+                    width: 300
+                    spacing: 16
+                    Lb { text: "one click"; px: 12; color: Theme.fg }
+                    Lb {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: "Paste a token and connect: it is saved with mode 600 and the widget is added to Home."
+                        px: 10
+                    }
+                    Lb { text: "private"; px: 12; color: Theme.fg }
+                    Lb {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: "Private contributions show only if GitHub's profile setting includes them."
+                        px: 10
+                    }
+                    Lb { text: "scopes"; px: 12; color: Theme.fg }
+                    Lb {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: "A classic token with read:user is enough; fine-grained tokens work too."
+                        px: 10
+                    }
+                }
+            }
+        }
+
         // ---- SHELL: знак райса и имя живого шелла; переключатель — приложение Rice ----
         Page {
-            k: 14
+            k: 15
             searchAliases: "оболочка"
             searchItems: [
                 root.shells > 1 && ["Switch shell", switchShell, "rice сменить оболочку"],

@@ -148,7 +148,7 @@ Scope {
                         x: stage.width - 780 + modelData.x
                         y: modelData.y
                         sourceComponent: ({ weather: weatherW, calendar: calendarW, cpu: cpuW, ram: ramW, gpu: gpuW, disk: diskW,
-                                            battery: batteryW, buds: budsW, player: playerW, system: systemW, cat: catW, cava: cavaW })[modelData.id] ?? null
+                                            battery: batteryW, buds: budsW, player: playerW, system: systemW, github: githubW, cat: catW, cava: cavaW })[modelData.id] ?? null
                     }
                 }
 
@@ -387,6 +387,124 @@ Scope {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // github: two cells, 26 weeks by default so the cells stay readable; click the grid to
+            // switch to the full year. Public + private when the profile setting exposes them.
+            Component {
+                id: githubW
+                W {
+                    id: gw
+                    span: 2
+                    property var hover: null
+                    property bool full: false
+                    readonly property var shownWeeks: GitHub.weeks.slice(full ? -53 : -26)
+                    readonly property int shownTotal: {
+                        let n = 0;
+                        for (let w = 0; w < shownWeeks.length; w++) {
+                            const days = shownWeeks[w];
+                            for (let d = 0; d < days.length; d++) n += days[d].count;
+                        }
+                        return n;
+                    }
+
+                    Item {
+                        anchors { fill: parent; margins: 10 }
+
+                        Column {
+                            anchors.centerIn: parent
+                            width: parent.width
+                            visible: GitHub.ready
+                            spacing: 8
+
+                            Item {
+                                width: parent.width
+                                height: 46
+                                Row {
+                                    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                                    spacing: 8
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; text: "\u{F09B}"; font.pixelSize: 20 }
+                                    Lb { anchors.verticalCenter: parent.verticalCenter; text: GitHub.login || "github"; px: 12 }
+                                }
+                                Column {
+                                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                    Num { anchors.horizontalCenter: parent.horizontalCenter; text: gw.shownTotal; font.pixelSize: 30 }
+                                    Lb { anchors.horizontalCenter: parent.horizontalCenter; text: gw.full ? "1 year" : "6 months"; px: 9 }
+                                }
+                            }
+
+                            Item {
+                                width: parent.width
+                                height: grid.height
+
+                                Grid {
+                                    id: grid
+                                    width: parent.width
+                                    height: 7 * cell + 6 * spacing
+                                    columns: gw.shownWeeks.length
+                                    spacing: 2
+                                    readonly property real cell: (width - (columns - 1) * spacing) / columns
+
+                                    Repeater {
+                                        model: gw.shownWeeks.length * 7
+                                        Rectangle {
+                                            required property int index
+                                            readonly property int col: index % gw.shownWeeks.length
+                                            readonly property int row: Math.floor(index / gw.shownWeeks.length)
+                                            readonly property var day: gw.shownWeeks[col]?.[row] ?? null
+                                            width: grid.cell
+                                            height: grid.cell
+                                            radius: Math.min(3, grid.cell * 0.25)
+                                            color: !day || day.future ? "transparent" : [Theme.s2, Theme.s3, Theme.mute, Theme.grey, Theme.fg][day.level]
+                                            border.width: day && !day.future && day.date === GitHub.today ? 1 : 0
+                                            border.color: Theme.accent
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: gw.full = !gw.full
+                                    onPositionChanged: {
+                                        const p = grid.cell + grid.spacing;
+                                        const c = Math.floor(mouse.x / p), r = Math.floor(mouse.y / p);
+                                        const d = gw.shownWeeks[c]?.[r];
+                                        gw.hover = c >= 0 && c < gw.shownWeeks.length && r >= 0 && r < 7 && d && !d.future ? d : null;
+                                    }
+                                    onExited: gw.hover = null
+                                }
+                            }
+
+                            Item {
+                                width: parent.width
+                                height: 14
+                                TapHandler { onTapped: gw.full = !gw.full }
+                                Lb {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: `today ${GitHub.todayCount} · streak ${GitHub.streak}`
+                                    px: 9
+                                }
+                                Lb {
+                                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                    px: 9
+                                    color: gw.hover ? Theme.fg : Theme.grey
+                                    text: gw.hover
+                                        ? `${win.en.toString(new Date(gw.hover.date + "T12:00:00Z"), "d MMM")} · ${gw.hover.count}`
+                                        : gw.full ? "click · 6 months" : "click · 1 year"
+                                }
+                            }
+                        }
+
+                        Lb {
+                            anchors.centerIn: parent
+                            visible: !GitHub.ready
+                            text: `github · ${GitHub.note || "loading"}`
                         }
                     }
                 }
