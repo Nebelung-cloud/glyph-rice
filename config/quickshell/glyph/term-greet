@@ -1,0 +1,21 @@
+#!/bin/sh
+# Run Glyph's fastfetch before starting the user's shell.
+# fish already runs fastfetch via fish_greeting.fish, so skip it here to avoid printing twice.
+sh_bin=${SHELL:-/bin/sh}
+skip=0
+case ${sh_bin##*/} in
+    fish) skip=1 ;;
+esac
+case " $* " in
+    *" -c "*|*" --command "*) skip=1 ;;
+esac
+if [ "$skip" -eq 0 ] && [ -t 1 ] && command -v fastfetch >/dev/null 2>&1; then
+    dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+    ff=$dir/term/fastfetch
+    if [ -f "$ff/config.jsonc" ] && [ -f "$ff/logo.txt" ]; then
+        fastfetch --config "$ff/config.jsonc" --logo "$ff/logo.txt" --key-padding-left 5
+    else
+        fastfetch --key-padding-left 5
+    fi
+fi
+exec "$sh_bin" "$@"
