@@ -35,7 +35,7 @@ Black, white dots, one red. A sibling of [Demon's Shot](https://github.com/Nebel
 | **Power** | power menu | `Super` `Esc` |
 | **Lock** | lock screen | `Super` `L` |
 | **Login** | SDDM theme: sessions on a camera dial, a Glyph tachometer that fills as you type, a staged power-on | `←` `→` |
-| **Style** | where the colour comes from, like caelestia: Nothing (black, white, red), the wallpaper (one of its tones through a Material You variant — monochrome, neutral, tonal spot, rainbow, content, fidelity, fruit salad, expressive, vibrant) or a palette — Catppuccin, Rosé Pine, Gruvbox, Nord, Dracula, Tokyo Night, Everforest, Kanagawa. Shell, Hyprland and kitty follow at once, GTK and Qt apps when they next start. **Lucent** (Nothing OS 5) adds per-element glass transparency in Prefs → Look | launcher → style, Prefs → Style (a live mock-up of the desktop shows the palette under the cursor before you pick it) |
+| **Style** | where the colour comes from, like caelestia: Nothing (black, white, red), the wallpaper (one of its tones through a Material You variant — monochrome, neutral, tonal spot, rainbow, content, fidelity, fruit salad, expressive, vibrant) or a palette — Catppuccin, Rosé Pine, Gruvbox, Nord, Dracula, Tokyo Night, Everforest, Kanagawa. Shell, Hyprland and terminals follow at once (kitty is default; Ghostty, Alacritty, Foot, WezTerm, Rio and Konsole are generated from the same palette), GTK and Qt apps when they next start. **Lucent** (Nothing OS 5) adds per-element glass transparency in Prefs → Look | launcher → style, Prefs → Style (a live mock-up of the desktop shows the palette under the cursor before you pick it) |
 | **Rice** | shell switcher, if Demon's Shot is installed too | `rice switch <name>` |
 
 Also: Hyprland (Lua), hypridle, kitty, fish, starship, fastfetch, btop, cava (dots in fish; `command cava` for bars), GTK, Qt and folder colours.
@@ -99,6 +99,29 @@ apps.todo   = "planify"             -- Super R, empty by default
 apps.music  = "spicetify watch -s"  -- Super M, spotify-launcher by default
 
 hl.bind("SUPER + G", hl.dsp.global("shell:game"))  -- game mode has no key by default
+```
+
+### Terminals
+
+`kitty` stays the default and already includes `~/.config/demonshot/kitty.conf`. On every style or Lucent change,
+Glyph writes matching files for other popular terminals from `quickshell/glyph/terms.js` into `~/.config/demonshot/`:
+
+| Terminal | Generated file | Enable in your config | Reload |
+|---|---|---|---|
+| **kitty** | `kitty.conf` | `include ~/.config/demonshot/kitty.conf` (default) | automatic (`SIGUSR1`) |
+| **Ghostty** | `ghostty.conf` | `config-file = ?~/.config/demonshot/ghostty.conf` | automatic (`SIGUSR2`) |
+| **Alacritty** | `alacritty.toml` | `[general]` → `import = ["~/.config/demonshot/alacritty.toml"]` | automatic (`live_config_reload`) |
+| **Foot** | `foot.ini` | `include=~/.config/demonshot/foot.ini` (at the end of `foot.ini`; foot 1.26+) | new windows |
+| **WezTerm** | `wezterm.lua` | see snippet below | automatic (watch list) |
+| **Rio** | `rio.toml` | `theme = "glyph"` (auto-linked in `~/.config/rio/themes/glyph.toml` when `~/.config/rio` exists) | automatic |
+| **Konsole** | `konsole.colorscheme` | pick **Glyph** in profile (auto-linked in `~/.local/share/konsole/Glyph.colorscheme` when that folder exists) | new tabs / profile switch |
+
+```lua
+-- ~/.config/wezterm/wezterm.lua
+local glyph = wezterm.home_dir .. "/.config/demonshot/wezterm.lua"
+wezterm.add_to_config_reload_watch_list(glyph)
+local ok, apply_glyph = pcall(dofile, glyph)
+if ok then apply_glyph(config) end
 ```
 
 <div align="center"><img src="assets/divider-glyph.svg" width="720" alt=""></div>

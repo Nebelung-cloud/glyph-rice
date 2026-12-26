@@ -6,6 +6,7 @@ import Quickshell.Io
 import qs.settings
 import "schemes.js" as Schemes
 import "bento.js" as Bento
+import "terms.js" as Terms
 
 // glyph: чёрный, белые точки, один красный. Палитра, шрифты, движение, состояние (тема, тишина) и вид hypr/kitty — здесь
 Singleton {
@@ -292,9 +293,12 @@ Singleton {
     // Обратно к demonshot: `rice switch` делает hyprctl reload, его applyAll перекрасит
     function hypr(lua) { Quickshell.execDetached(["hyprctl", "eval", lua]); }
 
-    // kitty подключает этот файл после своих цветов (include в kitty.conf); demonshot пишет туда же свою палитру
-    FileView { id: kitty; path: Quickshell.env("HOME") + "/.config/demonshot/kitty.conf"; preload: false; atomicWrites: true; printErrors: false }
-    property string _lastKitty: ""
+    // терминалы (kitty по умолчанию, ghostty, alacritty, foot, wezterm, rio, konsole — terms.js) пишут свои include/theme-файлы
+    // в ~/.config/demonshot; demonshot пишет туда же свой kitty.conf
+    readonly property string termDir: Quickshell.env("HOME") + "/.config/demonshot"
+    Component { id: termViewComp; FileView { preload: false; atomicWrites: true; printErrors: false } }
+    property var _termViews: ({})
+    property var _lastTerms: ({})
     property string _lastAppsKey: "\x00"
     // 16 ANSI из концепта: пастель только терминалу. Светлая тема их переставляет (make)
     readonly property var ansi: ["#0E0E0E", "#D71921", "#9BB59A", "#D9C38A", "#8EA3C2", "#B79BC2", "#8FB8B8", "#C9C9C9",
@@ -319,26 +323,86 @@ Singleton {
             + `misc = { background_color = ${c(bg)} } })`;
     }
     function applyHypr() { hypr(hyprLua()); }
-    function applyKitty(force) {
+    function termSpec() {
         const termGlass = isGlass("term");
         const termAlpha = termGlass ? Math.max(0.22, Math.min(0.92, glassFillAlpha(st.glassAlpha, Rules.blurOn) + (light ? 0.14 : 0.08))).toFixed(2) : "1";
-        const conf = "# glyph: written by Theme.apply(), do not edit by hand\n" + [
-            ["font_family", "Space Mono"], ["window_padding_width", "26 30"], ["cursor_trail", "0"],
-            ["dynamic_background_opacity", "yes"], ["background_opacity", termAlpha],
-            ["foreground", fg], ["background", s1], ["cursor", fg], ["cursor_text_color", s1],
-            ["selection_foreground", fg], ["selection_background", s3], ["url_color", grey],
-            ["active_border_color", fg], ["inactive_border_color", s3],
-            ["active_tab_foreground", ink], ["active_tab_background", fg],
-            ["inactive_tab_foreground", grey], ["inactive_tab_background", s1], ["tab_bar_background", bg]
-        ].concat(pal.ansi.map((c, i) => ["color" + i, c])).map(([k, v]) => `${k} ${typeof v === "string" ? v : v.toString().slice(0, 7).toUpperCase()}`).join("\n") + "\n";
-        if (!force && conf === _lastKitty) return;
-        _lastKitty = conf;
-        kitty.setText(conf);
-        Quickshell.execDetached(["pkill", "-USR1", "-x", "kitty"]);
+        const col = v => "#" + (typeof v === "string" ? v.replace(/^#/, "").slice(0, 6).toUpperCase() : hex(v));
+        return {
+            light,
+            fontFamily: mono,
+            paddingX: 30,
+            paddingY: 26,
+            cursorShape: "block",
+            cursorBlink: false,
+            cursorTrail: 0,
+            opacity: termAlpha,
+            fg: col(fg),
+            bg: col(s1),
+            cursor: col(fg),
+            cursorText: col(s1),
+            selectionFg: col(fg),
+            selectionBg: col(s3),
+            url: col(grey),
+            activeBorder: col(fg),
+            inactiveBorder: col(s3),
+            activeTabFg: col(ink),
+            activeTabBg: col(fg),
+            inactiveTabFg: col(grey),
+            inactiveTabBg: col(s1),
+            tabBarBg: col(bg),
+            ansi: pal.ansi.map(col)
+        };
+    }
+    function termView(t) {
+        if (!_termViews[t.id]) {
+            const v = termViewComp.createObject(root, { path: termDir + "/" + t.file });
+            if (!v) return null;
+            _termViews[t.id] = v;
+        }
+        return _termViews[t.id];
+    }
+    function linkTerms(links) {
+        if (!links.length) return;
+        const args = links.reduce((a, [src, dst, base]) => a.concat([src, dst, base]), []);
+        Quickshell.execDetached(["bash", "-c", `dir=$(readlink -m "$1" 2>/dev/null) || exit 0
+shift
+ours() {
+    [ -L "$1" ] || { [ ! -e "$1" ]; return; }
+    local p
+    p=$(readlink -m "$1" 2>/dev/null) || return 1
+    case $p in "$dir"/*) return 0 ;; esac
+    return 1
+}
+while [ $# -ge 3 ]; do
+    src=$1; dst=$HOME/$2; base=$HOME/$3; shift 3
+    [ -d "$base" ] || continue
+    parent=$(dirname "$dst")
+    [ ! -L "$parent" ] || ours "$parent" || continue
+    ours "$dst" || continue
+    [ "$(readlink "$dst" 2>/dev/null || true)" = "$src" ] && continue
+    mkdir -p "$parent" && ln -sfn "$src" "$dst"
+done`, "bash", termDir].concat(args));
+    }
+    function applyTerms(force) {
+        const spec = termSpec();
+        const next = Object.assign({}, _lastTerms);
+        const links = [];
+        for (const t of Terms.TERMINALS) {
+            const conf = t.render(spec);
+            if (!force && conf === _lastTerms[t.id]) continue;
+            const v = termView(t);
+            if (!v) continue;
+            next[t.id] = conf;
+            v.setText(conf);
+            if (t.link && t.linkBase) links.push([termDir + "/" + t.file, t.link, t.linkBase]);
+            if (t.reload) Quickshell.execDetached(t.reload);
+        }
+        _lastTerms = next;
+        linkTerms(links);
     }
     function apply() {
         applyHypr();
-        applyKitty();
+        applyTerms();
     }
 
     // gtk и qt — только при смене цвета (shell.qml): apply() зовут и на каждый шаг кольца скругления. Шаблоны — свои term/

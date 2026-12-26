@@ -907,7 +907,7 @@ PanelWindow {
                 ["Transparent bar", lucentBar, "lucent glass прозрачный бар панель"],
                 ["Transparent deck", lucentDeck, "lucent glass dock прозрачный док дек"],
                 ["Transparent widgets", lucentWidgets, "lucent glass home bento прозрачные виджеты"],
-                ["Transparent terminal", lucentTerm, "lucent glass kitty терминал прозрачный"],
+                ["Transparent terminal", lucentTerm, "lucent glass kitty ghostty alacritty foot wezterm rio konsole терминал прозрачный"],
                 ["Transparent quick settings", lucentQuick, "lucent glass быстрые настройки"],
                 ["Transparent panels", lucentPanels, "lucent glass launcher calendar clipboard notes vpn прозрачные панели"],
                 ["Transparent island", lucentIsland, "lucent glass notifications osd buds прозрачный остров уведомления"],

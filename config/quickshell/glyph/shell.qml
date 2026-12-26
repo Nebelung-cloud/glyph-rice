@@ -110,7 +110,7 @@ ShellRoot {
     function hypr(boot) {
         Rules.monitor();
         Theme.hypr([Rules.inputLua(), Rules.motionLua(), Theme.hyprLua()].join("\n"));
-        Theme.applyKitty(!!boot);
+        Theme.applyTerms(!!boot);
     }
     Connections {
         target: Hyprland
@@ -154,7 +154,7 @@ ShellRoot {
             shell.termGlass = on;
             Theme.apply();
         }
-        function onGlassAlphaChanged() { if (Theme.isGlass("term")) Theme.applyKitty(); }
+        function onGlassAlphaChanged() { if (Theme.isGlass("term")) Theme.applyTerms(); }
         function onNotifyCapsLockChanged() { if (Theme.state.notifyCapsLock) Sys.refreshKeyboard(); }
         function onNotifyNumLockChanged() { if (Theme.state.notifyNumLock) Sys.refreshKeyboard(); }
     }
@@ -162,8 +162,8 @@ ShellRoot {
     // Игровой — то же и ещё анимации
     Connections {
         target: Rules.store
-        function onUltraChanged() { Theme.applyHypr(); if (Theme.isGlass("term")) Theme.applyKitty(); }
-        function onGameChanged() { Theme.hypr([Rules.motionLua(), Theme.hyprLua()].join("\n")); if (Theme.isGlass("term")) Theme.applyKitty(); }
+        function onUltraChanged() { Theme.applyHypr(); if (Theme.isGlass("term")) Theme.applyTerms(); }
+        function onGameChanged() { Theme.hypr([Rules.motionLua(), Theme.hyprLua()].join("\n")); if (Theme.isGlass("term")) Theme.applyTerms(); }
     }
 
     // тап Super — лаунчер на отпускании; любой Super+<key> по пути шлёт interrupt, и лаунчер не открывается
