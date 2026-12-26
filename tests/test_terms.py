@@ -1,8 +1,11 @@
 """Validate generated terminal theme configs from config/quickshell/glyph/terms.js."""
 import configparser
 import json
+import os
 from pathlib import Path
+import pty
 import re
+import select
 import shutil
 import subprocess
 import tempfile
@@ -10,10 +13,13 @@ import tomllib
 import unittest
 
 
-TERMS_JS = Path(__file__).resolve().parents[1] / "config/quickshell/glyph/terms.js"
+REPO = Path(__file__).resolve().parents[1]
+TERMS_JS = REPO / "config/quickshell/glyph/terms.js"
+TERM_GREET = REPO / "config/quickshell/glyph/term-greet"
 
 DARK_SPEC = {
     "light": False,
+    "greet": str(TERM_GREET),
     "fontFamily": "Space Mono",
     "paddingX": 30,
     "paddingY": 26,
@@ -103,6 +109,7 @@ class TermsTest(unittest.TestCase):
 
     def test_ghostty_output_validates(self):
         for spec, rendered in ((DARK_SPEC, self.dark["ghostty"]["text"]), (LIGHT_GLASS_SPEC, self.light["ghostty"]["text"])):
+            self.assertIn(f"command = {spec['greet']}", rendered)
             self.assertIn("font-family = Space Mono", rendered)
             self.assertIn("window-padding-x = 30", rendered)
             self.assertIn("window-padding-y = 26", rendered)
@@ -126,6 +133,7 @@ class TermsTest(unittest.TestCase):
     def test_alacritty_output_parses_toml(self):
         for spec, rendered in ((DARK_SPEC, self.dark["alacritty"]["text"]), (LIGHT_GLASS_SPEC, self.light["alacritty"]["text"])):
             data = tomllib.loads(rendered)
+            self.assertEqual(data["terminal"]["shell"]["program"], spec["greet"])
             self.assertEqual(data["font"]["normal"]["family"], "Space Mono")
             self.assertEqual(data["window"]["padding"], {"x": 30, "y": 26})
             self.assertEqual(data["window"]["opacity"], float(spec["opacity"]))
@@ -137,6 +145,7 @@ class TermsTest(unittest.TestCase):
 
     def test_foot_output_validates(self):
         for spec, rendered in ((DARK_SPEC, self.dark["foot"]["text"]), (LIGHT_GLASS_SPEC, self.light["foot"]["text"])):
+            self.assertIn(f"shell={spec['greet']}", rendered)
             self.assertIn("font=Space Mono", rendered)
             self.assertIn("pad=30x26", rendered)
             self.assertIn(f"initial-color-theme={'light' if spec['light'] else 'dark'}", rendered)
@@ -157,6 +166,7 @@ class TermsTest(unittest.TestCase):
 
     def test_wezterm_output(self):
         for spec, rendered in ((DARK_SPEC, self.dark["wezterm"]["text"]), (LIGHT_GLASS_SPEC, self.light["wezterm"]["text"])):
+            self.assertIn(f'config.default_prog = {{ "{spec["greet"]}" }}', rendered)
             self.assertIn('wezterm.font("Space Mono")', rendered)
             self.assertIn("{ left = 30, right = 30, top = 26, bottom = 26 }", rendered)
             self.assertIn('default_cursor_style = "SteadyBlock"', rendered)
@@ -198,6 +208,72 @@ class TermsTest(unittest.TestCase):
                     self.assertTrue(0 <= int(part) <= 255)
         self.assertEqual(self.dark["konsole"]["link"], ".local/share/konsole/Glyph.colorscheme")
         self.assertEqual(self.dark["konsole"]["linkBase"], ".local/share/konsole")
+
+    def _run_greet_pty(self, env):
+        master, slave = pty.openpty()
+        try:
+            proc = subprocess.Popen([str(TERM_GREET)], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+            os.close(slave)
+            chunks = []
+            while True:
+                rlist, _, _ = select.select([master], [], [], 2.0)
+                if not rlist:
+                    break
+                try:
+                    data = os.read(master, 4096)
+                except OSError:
+                    break
+                if not data:
+                    break
+                chunks.append(data)
+            proc.wait(timeout=5)
+            return proc.returncode, b"".join(chunks).decode("utf-8", errors="replace")
+        finally:
+            os.close(master)
+
+    def test_term_greet_runs_fastfetch_for_non_fish_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            bin_dir = Path(d)
+            ff_log = bin_dir / "ff.log"
+            fake_ff = bin_dir / "fastfetch"
+            fake_ff.write_text(f'#!/bin/sh\necho "$@" > "{ff_log}"\n')
+            fake_ff.chmod(0o755)
+            fake_zsh = bin_dir / "zsh"
+            fake_zsh.write_text('#!/bin/sh\necho "SHELL_OK:$*"\n')
+            fake_zsh.chmod(0o755)
+            fake_fish = bin_dir / "fish"
+            fake_fish.write_text('#!/bin/sh\necho "FISH_OK"\n')
+            fake_fish.chmod(0o755)
+
+            base_env = {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
+
+            # zsh on a PTY invokes Glyph's fastfetch config and logo before exec'ing zsh
+            rc, out = self._run_greet_pty({**base_env, "SHELL": str(fake_zsh)})
+            self.assertEqual(rc, 0)
+            self.assertIn("SHELL_OK:", out)
+            args = ff_log.read_text().strip()
+            self.assertIn("term/fastfetch/config.jsonc", args)
+            self.assertIn("term/fastfetch/logo.txt", args)
+            self.assertIn("--key-padding-left 5", args)
+
+            # fish skips wrapper fastfetch (fish_greeting runs it)
+            ff_log.unlink()
+            rc, out = self._run_greet_pty({**base_env, "SHELL": str(fake_fish)})
+            self.assertEqual(rc, 0)
+            self.assertIn("FISH_OK", out)
+            self.assertFalse(ff_log.exists())
+
+            # non-TTY skips fastfetch
+            res = subprocess.run([str(TERM_GREET)], env={**base_env, "SHELL": str(fake_zsh)}, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0)
+            self.assertIn("SHELL_OK:", res.stdout)
+            self.assertFalse(ff_log.exists())
+
+            # -c invocation skips fastfetch
+            res = subprocess.run([str(TERM_GREET), "-c", "ignored"], env={**base_env, "SHELL": str(fake_zsh)}, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0)
+            self.assertIn("SHELL_OK:-c ignored", res.stdout)
+            self.assertFalse(ff_log.exists())
 
 
 if __name__ == "__main__":

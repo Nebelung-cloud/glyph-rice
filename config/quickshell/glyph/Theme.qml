@@ -329,6 +329,7 @@ Singleton {
         const col = v => "#" + (typeof v === "string" ? v.replace(/^#/, "").slice(0, 6).toUpperCase() : hex(v));
         return {
             light,
+            greet: Quickshell.shellPath("term-greet"),
             fontFamily: mono,
             paddingX: 30,
             paddingY: 26,

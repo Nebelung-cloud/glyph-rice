@@ -48,7 +48,7 @@ function renderKitty(s) {
 }
 
 function renderGhostty(s) {
-    return `# ${HEADER}\n` + [
+    const pairs = [
         ["font-family", s.fontFamily],
         ["window-padding-x", s.paddingX],
         ["window-padding-y", s.paddingY],
@@ -64,7 +64,10 @@ function renderGhostty(s) {
         ["selection-background", s.selectionBg],
         ["split-divider-color", s.inactiveBorder],
         ["unfocused-split-fill", s.tabBarBg]
-    ].concat(s.ansi.map((c, i) => ["palette", `${i}=${c}`]))
+    ];
+    if (s.greet) pairs.unshift(["command", /\s/.test(s.greet) ? `direct:${s.greet}` : s.greet]);
+    return `# ${HEADER}\n` + pairs
+        .concat(s.ansi.map((c, i) => ["palette", `${i}=${c}`]))
         .map(([k, v]) => `${k} = ${v}`).join("\n") + "\n";
 }
 
@@ -72,7 +75,9 @@ function renderAlacritty(s) {
     const shape = s.cursorShape[0].toUpperCase() + s.cursorShape.slice(1);
     const blinking = s.cursorBlink ? "On" : "Off";
     const block = (head, pairs) => `[${head}]\n` + pairs.map(([k, v]) => `${k} = ${v}`).join("\n");
-    return `# ${HEADER}\n` + [
+    const sections = [];
+    if (s.greet) sections.push(block("terminal.shell", [["program", q(s.greet)]]));
+    sections.push(
         block("font.normal", [["family", q(s.fontFamily)]]),
         block("window", [["opacity", tomlFloat(s.opacity)]]),
         block("window.padding", [["x", s.paddingX], ["y", s.paddingY]]),
@@ -82,7 +87,8 @@ function renderAlacritty(s) {
         block("colors.selection", [["text", q(s.selectionFg)], ["background", q(s.selectionBg)]]),
         block("colors.normal", ANSI_NAMES.map((n, i) => [n, q(s.ansi[i])])),
         block("colors.bright", ANSI_NAMES.map((n, i) => [n, q(s.ansi[i + 8])]))
-    ].join("\n\n") + "\n";
+    );
+    return `# ${HEADER}\n` + sections.join("\n\n") + "\n";
 }
 
 function renderFoot(s) {
@@ -98,8 +104,14 @@ function renderFoot(s) {
         s.ansi.slice(0, 8).map((c, i) => `regular${i}=${bare(c)}`),
         s.ansi.slice(8, 16).map((c, i) => `bright${i}=${bare(c)}`)
     ).join("\n");
+    const main = [
+        s.greet ? `shell=${s.greet}` : "",
+        `font=${s.fontFamily}`,
+        `pad=${s.paddingX}x${s.paddingY}`,
+        `initial-color-theme=${s.light ? "light" : "dark"}`
+    ].filter(Boolean).join("\n");
     return `# ${HEADER}\n`
-        + `[main]\nfont=${s.fontFamily}\npad=${s.paddingX}x${s.paddingY}\ninitial-color-theme=${s.light ? "light" : "dark"}\n\n`
+        + `[main]\n${main}\n\n`
         + `[cursor]\nstyle=${s.cursorShape}\nblink=${s.cursorBlink ? "yes" : "no"}\n\n`
         + `[colors-dark]\n${colors}\n\n`
         + `[colors-light]\n${colors}\n`;
@@ -108,9 +120,13 @@ function renderFoot(s) {
 function renderWezterm(s) {
     const style = (s.cursorBlink ? "Blinking" : "Steady") + s.cursorShape[0].toUpperCase() + s.cursorShape.slice(1);
     const list = arr => `{ ${arr.map(q).join(", ")} }`;
+    const prog = s.greet
+        ? `    if not config.default_prog then config.default_prog = { ${q(s.greet)} } end\n`
+        : "";
     return `-- ${HEADER}\n`
         + `local wezterm = require("wezterm")\n`
         + `return function(config)\n`
+        + prog
         + `    config.font = wezterm.font(${q(s.fontFamily)})\n`
         + `    config.window_padding = { left = ${s.paddingX}, right = ${s.paddingX}, top = ${s.paddingY}, bottom = ${s.paddingY} }\n`
         + `    config.default_cursor_style = ${q(style)}\n`

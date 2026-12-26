@@ -124,6 +124,11 @@ local ok, apply_glyph = pcall(dofile, glyph)
 if ok then apply_glyph(config) end
 ```
 
+Ghostty, Alacritty, Foot and WezTerm run Glyph's `fastfetch` at startup via `quickshell/glyph/term-greet` while keeping
+your `$SHELL` (skipping the wrapper call for `fish`, which already runs `fastfetch` from `fish_greeting.fish`, and for
+non-interactive launches). Rio themes and Konsole `.colorscheme` files cannot set a shell command, so set the command to
+`~/.config/quickshell/glyph/term-greet` in `[shell]` in `~/.config/rio/config.toml` or in your Konsole profile.
+
 <div align="center"><img src="assets/divider-glyph.svg" width="720" alt=""></div>
 
 <h2 align="center">Dependencies</h2>
